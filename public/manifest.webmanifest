@@ -1,0 +1,10 @@
+{
+  "name": "Comme un phare",
+  "short_name": "Comme un phare",
+  "start_url": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#1b1420",
+  "theme_color": "#1b1420",
+  "icons": [{ "src": "icon-512.png", "sizes": "512x512", "type": "image/png" }]
+}
