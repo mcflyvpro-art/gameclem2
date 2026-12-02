@@ -7,11 +7,12 @@ import salon
 import interiors
 import ruelles
 import places
+import places7
 
 PREVIEW = sys.argv[1] if len(sys.argv) > 1 else None
 
 props.build()
-maps = [salon.build(), ruelles.build()] + interiors.build_all(random.Random(3)) + places.build_all()
+maps = [salon.build(), ruelles.build()] + interiors.build_all(random.Random(3)) + places.build_all() + places7.build_all()
 for m in maps:
     m.save()
     if PREVIEW:

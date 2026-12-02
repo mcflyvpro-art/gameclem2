@@ -145,3 +145,37 @@ export function rect(ctx: CanvasRenderingContext2D, x: number, y: number, w: num
   ctx.fillStyle = c;
   ctx.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h));
 }
+
+/** A small pixel-art icon from text rows (one character per pixel), returned as a data URL. */
+export function pixelIcon(rows: string[], pal: Record<string, string>, scale = 3) {
+  const c = document.createElement('canvas');
+  c.width = rows[0].length * scale;
+  c.height = rows.length * scale;
+  const x = c.getContext('2d')!;
+  rows.forEach((r, j) => [...r].forEach((ch, i) => {
+    if (!pal[ch]) return;
+    x.fillStyle = pal[ch];
+    x.fillRect(i * scale, j * scale, scale, scale);
+  }));
+  return c.toDataURL();
+}
+
+const K = '#2a1a33';
+/** Icons for the crafting and the food games. */
+export const ICONS: Record<string, [string[], Record<string, string>]> = {
+  panier: [['............', '...kkkkkk...', '..k......k..', '..k......k..', 'kkkkkkkkkkkk', 'kbBbBbBbBbBk', 'kBbBbBbBbBbk', '.kbBbBbBbBk.', '.kBbBbBbBbk.', '..kkkkkkkk..'], { k: K, b: '#c8a070', B: '#a07a48' }],
+  ruban: [['............', '.kk......kk.', 'krrk....krrk', 'krrrk..krrrk', '.krrrkkrrrk.', '..krrRRrrk..', '.krrrkkrrrk.', 'krrk.kk.krrk', '.kk..kk..kk.', '.....kk.....'], { k: K, r: '#e2557f', R: '#ff8fab' }],
+  fromage: [['............', '......kkk...', '....kkyyyk..', '..kkyyyoyyk.', 'kkyyyyyyyyyk', 'kyyoyyyyoyyk', 'kyyyyyoyyyyk', 'kyoyyyyyyoyk', 'kyyyyoyyyyyk', 'kkkkkkkkkkkk'], { k: K, y: '#f0d070', o: '#c8a040' }],
+  chocolat: [['............', '.kkkkkkkkkk.', '.kccCccCccCk', '.kcCCcCCcCCk', '.kccCccCccCk', '.kcCCcCCcCCk', '.kwwwwwwwwwk', '.kwkwkwkwkwk', '.kwwwwwwwwwk', '.kkkkkkkkkk.'], { k: K, c: '#6a3a20', C: '#4a2410', w: '#e8e0d0' }],
+  calissons: [['............', '.....kk.....', '....kwwk....', '...kwwwwk...', '..kwwwwwwk..', '.kwwwwwwwwk.', '..kooooook..', '...kooook...', '....kook....', '.....kk.....'], { k: K, w: '#f8f2e4', o: '#e8b860' }],
+  nutella: [['....kkkk....', '...kwwwwk...', '..kkkkkkkk..', '..kbbbbbbk..', '..kbwrwwbk..', '..kbwwwwbk..', '..kbbbbbbk..', '..kbbbbbbk..', '..kbbbbbbk..', '..kkkkkkkk..'], { k: K, w: '#f8f2e4', b: '#6a3420', r: '#d83c3c' }],
+  bonbons: [['............', '.k........k.', 'kpk.kkkk.kpk', '.kpkppppkpk.', '..kpPpPppk..', '..kppPpPpk..', '.kpkppppkpk.', 'kpk.kkkk.kpk', '.k........k.', '............'], { k: K, p: '#ff8fab', P: '#ffd0dc' }],
+  tapenade: [['............', '...kkkkkk...', '..kwwwwwwk..', '..kkkkkkkk..', '..kgggggggk.', '..kggGgggk..', '..kgggGggk..', '..kgGggggk..', '..kgggggggk.', '..kkkkkkkk..'], { k: K, w: '#e8e0d0', g: '#3a3a30', G: '#5a5a40' }],
+  saucisson: [['............', '...........k', '..........kk', '.kkkkkkkkkr.', 'krrRrrRrrrk.', 'krRrrwrrRrk.', 'krrrRrrRrrk.', '.kkkkkkkkk..', '............', '............'], { k: K, r: '#a04a3a', R: '#c87a6a', w: '#f0e0d0' }],
+  sushi: [['............', '...kkkkkk...', '..koooooook.', '.kooOooOoook', '.kwwwwwwwwwk', '.kwwwwwwwwwk', '.kgggggggggk', '..kkkkkkkk..', '............', '............'], { k: K, o: '#f08060', O: '#ffb090', w: '#f8f4ec', g: '#2a3a2a' }],
+};
+
+export function icon(name: string, scale = 3) {
+  const [rows, pal] = ICONS[name];
+  return pixelIcon(rows, pal, scale);
+}

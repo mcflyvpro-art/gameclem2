@@ -14,17 +14,19 @@ import { h } from '../engine/util';
 export type Dir = 'up' | 'left' | 'down' | 'right';
 const ROW: Record<Dir, number> = { up: 0, left: 1, down: 2, right: 3 };
 export const SHEETS = ['clem', 'sam', 'p_curly', 'p_brown', 'p_tee', 'p_dark', 'p_girl', 'daron', 'walker1', 'walker2',
-  'virginie', 'seb', 'oscar', 'jeanne', 'maman', 'papa', 'surveillant', 'eleve1', 'eleve2', 'eleve3', 'eleve4', 'controleur', 'clem_ete', 'sam_ete'];
+  'virginie', 'seb', 'oscar', 'jeanne', 'maman', 'papa', 'surveillant', 'eleve1', 'eleve2', 'eleve3', 'eleve4', 'controleur', 'clem_ete', 'sam_ete',
+  'aurelie', 'benoit', 'justin', 'mamie_conte', 'mamie_triche', 'sam_hiver', 'clem_hiver'];
 /** Animal sheets: four rows (up, left, down, right), three walk frames and an idle frame. */
 export const ANIMALS: Record<string, number> = { bianca: 32, quino: 32, tahaa: 32, horse: 64 };
 export const SALON_MAPS = ['salon', 'monoprix', 'columbus', 'cinema', 'weldom', 'boulangerie', 'sushi'];
-export type Mood = null | 'rain' | 'golden' | 'night' | 'dusk' | 'dream';
+export type Mood = null | 'rain' | 'golden' | 'night' | 'dusk' | 'dream' | 'snow';
 const MOODS: Record<string, { mul: number; add?: number; addA?: number }> = {
   rain: { mul: 0x8f9bb8 },
   golden: { mul: 0xffc48a, add: 0x4a1e08, addA: 0.42 },
   dusk: { mul: 0xe0a0b4, add: 0x2a0a24, addA: 0.3 },
   night: { mul: 0x5c6aa8 },
   dream: { mul: 0xd8c8ff, add: 0x201040, addA: 0.4 },
+  snow: { mul: 0xdfe6f6 },
 };
 const T = 32;
 const SPEED = 96;
@@ -600,6 +602,9 @@ export class World extends Phaser.Scene {
     g.clear();
     g.lineStyle(1, 0xd8e8f8, 0.9).strokeEllipse(5, 2, 9, 3);
     g.generateTexture('splash', 11, 5);
+    g.clear();
+    g.fillStyle(0xffffff, 1).fillRect(1, 0, 1, 3).fillRect(0, 1, 3, 1);
+    g.generateTexture('flake', 3, 3);
     pigeon('pigeon0', false, false);
     pigeon('pigeon1', true, false);
     pigeon('pigeon2', false, true);
@@ -850,6 +855,13 @@ export class World extends Phaser.Scene {
     const W = this.scale.width, H = this.scale.height;
     this.moodMul = this.add.rectangle(0, 0, W * 2, H * 2, cfg.mul).setOrigin(0).setScrollFactor(0).setDepth(OVER * 2 - 2).setBlendMode(Phaser.BlendModes.MULTIPLY);
     if (cfg.add) this.moodAdd = this.add.rectangle(0, 0, W * 2, H * 2, cfg.add, cfg.addA).setOrigin(0).setScrollFactor(0).setDepth(OVER * 2 - 1).setBlendMode(Phaser.BlendModes.ADD);
+    if (m === 'snow') {
+      const zoom = this.cameras.main.zoom || 1;
+      this.rain = this.add.particles(0, 0, 'flake', {
+        x: { min: -20, max: W / zoom + 20 }, y: -8, lifespan: 6000, speedY: { min: 30, max: 60 }, speedX: { min: -20, max: 20 },
+        quantity: 1, frequency: save.flag('eco') ? 260 : 120, alpha: { start: 0.95, end: 0.6 }, scale: { min: 0.6, max: 1.2 },
+      }).setScrollFactor(0).setDepth(OVER * 2 - 3);
+    }
     if (m === 'rain') {
       const zoom = this.cameras.main.zoom || 1;
       this.rain = this.add.particles(0, 0, 'drop', {

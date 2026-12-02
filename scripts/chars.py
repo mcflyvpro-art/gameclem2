@@ -153,6 +153,17 @@ CAST = {
     'eleve4': ('female', person('female', 'skin', 'ponytail', 'ginger_hair', 'eyes_grey', 'longsleeve', 'navy', 'jeans', 'sneaker')),
     'controleur': ('male', person('male', 'skin', 'balding', 'grey_hair', 'eyes_grey', 'shortsleeve', 'navy', 'charcoal', 'leather',
                                 extra=[('beards/mustache/handlebar', 'hair', 'grey_hair')])),
+    # the family in the East (chapter 7)
+    'aurelie': ('female', person('female', 'skin', 'wavy', 'brown_hair', 'eyes_sea', 'longsleeve', 'mustard', 'jeans', 'leather')),
+    'benoit': ('male', person('male', 'skin', 'parted', 'brown_hair', 'eyes_brown', 'longsleeve', 'sage', 'charcoal', 'leather',
+                            extra=[('beards/beard/basic', 'hair', 'brown_hair')])),
+    'justin': ('male', person('male', 'skin', 'messy1', 'blond_sam', 'eyes_sea', 'shortsleeve', 'lilac', 'jeans', 'sneaker')),
+    'mamie_conte': ('female', person('female', 'skin', 'bob', 'grey_hair', 'eyes_brown', 'longsleeve', 'lilac', 'charcoal', 'leather', 'skirt',
+                                   extra=[('facial/glasses/halfmoon/adult', None, None)])),
+    'mamie_triche': ('female', person('female', 'skin', 'curly_long', 'grey_hair', 'eyes_grey', 'longsleeve', 'pink_sweater', 'charcoal', 'leather', 'skirt')),
+    # winter coats (chapter 7)
+    'sam_hiver': ('male', person('male', 'skin', 'parted', 'blond_sam', 'eyes_sea', 'longsleeve', 'charcoal', 'linen', 'leather')),
+    'clem_hiver': ('female', person('female', 'skin', 'long', 'blonde_clem', 'eyes_brown', 'longsleeve', 'white', 'jeans', 'sneaker')),
     # summer outfits
     'clem_ete': ('female', person('female', 'skin', 'long', 'blonde_clem', 'eyes_brown', 'sleeveless2_scoop', 'white', 'jeans', 'sneaker', 'shorts')),
     'sam_ete': ('male', person('male', 'skin', 'parted', 'blond_sam', 'eyes_sea', 'shortsleeve', 'white', 'sage', 'sneaker', 'shorts')),

@@ -4,6 +4,8 @@ import { chapter2 } from './chapter2';
 import { chapter3 } from './chapter3';
 import { chapter4 } from './chapter4';
 import { chapter5 } from './chapter5';
+import { chapter6 } from './chapter6';
+import { chapter7 } from './chapter7';
 import { SALON_MAPS, type World } from './world';
 import type { ThemeId } from '../engine/audio';
 
@@ -22,6 +24,8 @@ export const CHAPTERS: Chapter[] = [
   { id: 'ch3', title: 'Babylone', map: 'salon', maps: [...SALON_MAPS, 'ruelles'], music: 'babylone', run: chapter3 },
   { id: 'ch4', title: 'Ligne 86', map: 'internat', maps: ['internat', 'avignon', 'maison_clem', 'pelissanne', ...SALON_MAPS], music: 'night', run: chapter4 },
   { id: 'ch5', title: 'La cabane', map: 'mallemort', maps: ['mallemort', 'maison_maman', 'merindol'], music: 'salon', run: chapter5 },
+  { id: 'ch6', title: 'Le panier garni', map: 'pelissanne', maps: ['pelissanne', 'maison_clem'], music: 'salon', run: chapter6 },
+  { id: 'ch7', title: 'Dix-huit bougies', map: 'paris_gare', maps: ['paris_gare', 'nancy', 'fete'], music: 'phone', run: chapter7 },
 ];
 
 /** Every map, for the free walk once the written chapters are done. */

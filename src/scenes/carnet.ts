@@ -12,8 +12,10 @@ const SOUVENIRS: { id: string; title: string; when: string }[] = [
   { id: 'ch3', title: 'Babylone et la petite ruelle', when: 'Mai et juin 2023' },
   { id: 'ch4', title: 'Ligne 86', when: '2023-2024' },
   { id: 'ch5', title: 'La cabane', when: 'Début 2024' },
+  { id: 'ch6', title: 'Le panier garni', when: '2024' },
+  { id: 'ch7', title: 'Dix-huit bougies', when: '24 janvier 2025' },
 ];
-const SOON = ['Le panier garni', 'Dix-huit bougies', 'Les 18 ans de Sam', 'La Corse', 'Lyon', 'Clem au volant', 'La neige', 'L\'Angleterre', 'Cette année'];
+const SOON = ['Les 18 ans de Sam', 'La Corse', 'Lyon', 'Clem au volant', 'La neige', 'L\'Angleterre', 'Cette année'];
 
 const rose = (on: boolean) =>
   `<svg viewBox="0 0 24 24" class="${on ? 'on' : ''}"><path d="M12 22v-8" stroke="${on ? '#6fae86' : '#d9cfc4'}" stroke-width="2"/><circle cx="12" cy="9" r="6" fill="${on ? '#fff' : '#efe7de'}" stroke="${on ? '#e9c9cf' : '#e0d6cc'}" stroke-width="1.3"/><path d="M9.3 9q2.7-3.4 5.4 0q-2.7 2.2-5.4 0z" fill="${on ? '#f3dde1' : '#e8dfd6'}"/></svg>`;
@@ -42,7 +44,7 @@ export function openCarnet() {
       body = `<div class="set-row"><span>Son</span><button class="big-b ${d.sound ? '' : 'ghost'} set-sound">${d.sound ? 'Activé' : 'Coupé'}</button></div>
 <div class="set-row"><span>Mode économie<small class="set-sub">Moins d'effets, pour un téléphone qui chauffe</small></span><button class="big-b ${eco ? '' : 'ghost'} set-eco">${eco ? 'Activé' : 'Désactivé'}</button></div>
 <div class="set-row"><span>Recommencer depuis le début</span><button class="big-b ghost set-reset">Effacer</button></div>
-<p class="carnet-soon">Comme un phare · version de test 0.4 · chapitres 1 à 5 · ta progression est enregistrée sur ce téléphone.</p>`;
+<p class="carnet-soon">Comme un phare · version de test 0.5 · chapitres 1 à 7 · ta progression est enregistrée sur ce téléphone.</p>`;
     }
     book.innerHTML = `<div class="carnet-head"><b>Le carnet</b><button class="carnet-x" aria-label="Fermer">×</button></div>
 <div class="carnet-tabs">${tabs.map((t, i) => `<button class="${i === tab ? 'on' : ''}" data-t="${i}">${t}</button>`).join('')}</div>
