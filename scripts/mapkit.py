@@ -320,7 +320,7 @@ class Map:
 
 def pack_atlas():
     """Packs every prop used by the maps into public/maps/props.png + props.json (Phaser JSON hash)."""
-    items = sorted((PROPS[n] for n in USED), key=lambda p: -p.img.height)
+    items = sorted((PROPS[n] for n in USED), key=lambda p: (-p.img.height, p.name))
     W = 1024
     while True:
         x = y = rowh = 0
