@@ -8,7 +8,7 @@ export function lighthouseSvg() {
   let stars = '';
   for (let i = 0; i < 70; i++) {
     const x = (i * 97) % 600, y = (i * 53) % 520;
-    stars += `<circle cx="${x}" cy="${y}" r="${0.6 + ((i * 7) % 10) / 8}" fill="#fff" opacity="${0.3 + ((i * 13) % 10) / 14}" class="tw" style="animation-delay:${(i % 9) * 0.4}s"/>`;
+    stars += `<circle cx="${x}" cy="${y}" r="${0.6 + ((i * 7) % 10) / 8}" fill="#fff" opacity="${0.3 + ((i * 13) % 10) / 14}"/>`;
   }
   return `<svg viewBox="0 0 600 1000" preserveAspectRatio="xMidYMid slice" class="lh">
 <defs>
@@ -21,11 +21,10 @@ export function lighthouseSvg() {
 ${stars}
 <circle cx="140" cy="170" r="34" fill="#fff8e6" opacity=".95"/><circle cx="154" cy="160" r="30" fill="#2b2f5c" opacity=".25"/>
 <rect y="700" width="600" height="300" fill="url(#lh-sea)"/>
-<g class="waves"><path d="M-600 760 q30 -10 60 0 t60 0 t60 0 t60 0 t60 0 t60 0 t60 0 t60 0 t60 0 t60 0 t60 0 t60 0 t60 0 t60 0 t60 0 t60 0 t60 0 t60 0 t60 0 t60 0" stroke="#8fa0e0" stroke-opacity=".35" stroke-width="3" fill="none"/><path d="M-600 830 q40 -12 80 0 t80 0 t80 0 t80 0 t80 0 t80 0 t80 0 t80 0 t80 0 t80 0 t80 0 t80 0 t80 0 t80 0 t80 0" stroke="#8fa0e0" stroke-opacity=".25" stroke-width="3" fill="none"/></g>
+<g><path d="M-600 760 q30 -10 60 0 t60 0 t60 0 t60 0 t60 0 t60 0 t60 0 t60 0 t60 0 t60 0 t60 0 t60 0 t60 0 t60 0 t60 0 t60 0 t60 0 t60 0 t60 0 t60 0" stroke="#8fa0e0" stroke-opacity=".35" stroke-width="3" fill="none"/><path d="M-600 830 q40 -12 80 0 t80 0 t80 0 t80 0 t80 0 t80 0 t80 0 t80 0 t80 0 t80 0 t80 0 t80 0 t80 0 t80 0 t80 0" stroke="#8fa0e0" stroke-opacity=".25" stroke-width="3" fill="none"/></g>
 <path d="M330 1000 C340 860 380 780 440 760 C500 744 560 760 620 780 V1000Z" fill="#1d1b36"/>
 <path d="M392 770 C400 740 470 736 520 752 L520 770Z" fill="#2a2748"/>
 <g transform="translate(470 520)">
-<g><animateTransform attributeName="transform" type="rotate" from="0" to="360" dur="9s" repeatCount="indefinite"/><polygon points="0,0 650,-70 650,70" fill="url(#lh-beam)"/><polygon points="0,0 -650,-70 -650,70" fill="url(#lh-beam2)"/></g>
 <circle r="70" fill="url(#lh-glow)"/>
 </g>
 <path d="M440 760 L452 560 H488 L500 760Z" fill="#f4ede4"/>
@@ -35,6 +34,19 @@ ${stars}
 <path d="M446 518 L470 494 L494 518Z" fill="#e2557f"/>
 <path d="M440 562 h60" stroke="#3a2a40" stroke-width="4"/>
 </svg>`;
+}
+
+/** The rotating beam lives outside the big SVG so turning it never repaints the scene. */
+function beam(host: HTMLElement) {
+  const b = h('div', 'lh-beam');
+  host.append(b);
+  const place = () => {
+    const W = host.clientWidth || window.innerWidth, H = host.clientHeight || window.innerHeight;
+    const k = Math.max(W / 600, H / 1000);
+    b.style.left = (W - 600 * k) / 2 + 470 * k + 'px';
+    b.style.top = (H - 1000 * k) / 2 + 520 * k + 'px';
+  };
+  requestAnimationFrame(place);
 }
 
 export class TitleScreen implements Screen {
@@ -49,6 +61,7 @@ export class TitleScreen implements Screen {
 </div>
 <button class="big-b title-go">${started ? 'Continuer' : 'Commencer'}</button>
 <p class="title-hint">Mets le son. Installe-le sur ton écran d'accueil pour jouer en plein écran.</p>`;
+    beam(this.el);
     this.el.querySelector('.title-go')!.addEventListener('click', () => {
       sound.unlock();
       sound.sfx('open');

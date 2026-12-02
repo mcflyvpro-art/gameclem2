@@ -1,5 +1,6 @@
 import './style.css';
 import { SALON } from './content/salon/places';
+import { sound } from './engine/audio';
 import { nav } from './engine/nav';
 import { PlaceDef, PlaceScreen } from './engine/place';
 import { save } from './engine/save';
@@ -45,9 +46,12 @@ async function start() {
   else await afterGate();
 }
 
+document.body.classList.toggle('eco', !!save.flag('eco'));
 stage.init(document.getElementById('app')!);
 (window as unknown as { __stage: typeof stage }).__stage = stage;
 stage.go(new TitleScreen(start));
+
+document.addEventListener('visibilitychange', () => (document.hidden ? sound.pause() : sound.resume()));
 
 let size = `${innerWidth}x${innerHeight}`;
 let resizeT = 0;

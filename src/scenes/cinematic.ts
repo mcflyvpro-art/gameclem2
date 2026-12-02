@@ -9,11 +9,18 @@ export class Cinematic implements Screen {
   constructor(private svg: string, private w = 600, private hgt = 1000) {}
   async enter() {
     const scale = Math.max(stage.w / this.w, stage.h / this.hgt);
-    const c = await rasterize(this.svg, this.w, this.hgt, scale * dpr());
+    const c = await rasterize(this.svg, this.w, this.hgt, scale * Math.min(dpr(), 1.5));
     c.className = 'cine-img';
     c.style.width = this.w * scale + 'px';
     c.style.height = this.hgt * scale + 'px';
     this.el.append(c);
+  }
+  leave() {
+    const c = this.el.querySelector('canvas');
+    if (c) {
+      c.width = 0;
+      c.height = 0;
+    }
   }
 }
 

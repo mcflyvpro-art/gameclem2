@@ -3,16 +3,16 @@
  * hotspots, people, little animals and weather. Content files only describe; this runs it.
  */
 import { CLEM, SAM, Look, Mood } from '../art/people';
-import { MOODS, MoodP } from '../art/kit';
+import { MoodP } from '../art/kit';
 import { Actor } from './actor';
 import { sound, ThemeId } from './audio';
 import { FxLayer, Fx } from './fx';
 import { nav } from './nav';
-import { rasterize } from './raster';
+import { buildLayerEls, freeLayer, LayerEl } from './layers';
 import { save } from './save';
 import { Screen, stage } from './stage';
 import { say, choose, toast, banner, hold, narrate, Line } from './ui';
-import { clamp, dpr, h, wait, tween } from './util';
+import { clamp, h, wait, tween } from './util';
 
 export interface Layers {
   sky: string;
@@ -68,6 +68,8 @@ export interface PlaceDef {
   music: (c: Ctx) => ThemeId;
   amb?: (c: Ctx) => 'rain' | 'birds' | 'sea' | 'night' | 'none';
   mood: (c: Ctx) => string;
+  /** Every mood this place can show, so each one can be baked. */
+  moods: string[];
   art: (m: MoodP, mood: string, w: number) => Layers;
   walk: { x0: number; x1: number; y0: number; y1: number };
   spawn: { x: number; y: number };
@@ -116,19 +118,14 @@ export interface Ctx {
   minigame: (id: string) => Promise<number>;
 }
 
-const LAYERS: [keyof Layers, number, number][] = [
-  ['sky', 0.05, 0.45],
-  ['far', 0.28, 0.6],
-  ['mid', 0.6, 0.8],
-  ['ground', 1, 0.95],
-  ['front', 1.16, 0.85],
-];
-
 type Walker = { a: Actor; tx: number; ty: number; done: () => void } | null;
 
 export class PlaceScreen implements Screen {
   el = h('div', 'screen place');
-  private layerEls: { el: HTMLCanvasElement; f: number; key: string }[] = [];
+  private layerEls: { el: LayerEl; f: number; key: string }[] = [];
+  private lastFrame = 0;
+  private lastCam = -1;
+  private slowFrames = 0;
   private world = h('div', 'world');
   private actorsEl = h('div', 'actors');
   private marks = h('div', 'marks');
@@ -142,7 +139,7 @@ export class PlaceScreen implements Screen {
   sam: Actor | null = null;
   private npcs = new Map<string, { a: Actor; def: Npc }>();
   private sprites = new Map<string, { el: HTMLElement; def: Sprite }>();
-  private pigeons: { el: HTMLElement; x: number; y: number; gone: boolean }[] = [];
+  private pigeons: { el: HTMLElement; x: number; y: number; gone: boolean; placed?: boolean }[] = [];
   private hots: Hot[] = [];
   private walkC: Walker = null;
   private walkS: Walker = null;
@@ -169,6 +166,7 @@ export class PlaceScreen implements Screen {
     this.fx.resize(stage.w, stage.h);
     this.moodKey = this.def.mood(this.ctx);
     await this.buildLayers(this.moodKey);
+    this.world.style.width = this.def.w * this.s + 'px';
     const sp = this.spawnAt || this.def.spawn;
     this.clem.x = sp.x;
     this.clem.y = sp.y;
@@ -177,7 +175,7 @@ export class PlaceScreen implements Screen {
     this.refresh();
     this.spawnPigeons();
     this.camX = clamp(this.clem.x - this.vw / 2, 0, Math.max(0, this.def.w - this.vw));
-    this.fx.set(this.def.fx?.(this.moodKey, this.ctx) || []);
+    this.fx.set(save.flag('eco') ? [] : this.def.fx?.(this.moodKey, this.ctx) || []);
     this.fx.onJetSecret = () => this.ctx.secret('patrouille', 'La Patrouille de France dessine un cœur');
     this.buildHud();
     save.data.place = this.def.id;
@@ -208,38 +206,27 @@ export class PlaceScreen implements Screen {
     this.alive = false;
     this.def.onLeave?.(this.ctx);
     cancelAnimationFrame(this.raf);
-    for (const l of this.layerEls) {
-      l.el.width = 0;
-      l.el.height = 0;
-    }
+    for (const l of this.layerEls) freeLayer(l.el);
+    this.layerEls = [];
+  }
+
+  private maxRes() {
+    return this.s * Math.min(window.devicePixelRatio || 1, 2);
+  }
+
+  private sizeLayer(el: LayerEl) {
+    el.style.width = this.def.w * this.s + 'px';
+    el.style.height = 900 * this.s + 'px';
   }
 
   private async buildLayers(mood: string) {
-    const m = MOODS[mood] || MOODS.day;
-    const art = this.def.art(m, mood, this.def.w);
-    const W = this.def.w, s = this.s, r = dpr();
-    const made: { el: HTMLCanvasElement; f: number; key: string }[] = [];
-    for (const [key, f, res] of LAYERS) {
-      const doc = art[key];
-      if (!doc) continue;
-      const c = await rasterize(doc, W, 900, s * r * res);
-      c.className = 'layer layer-' + key;
-      c.style.width = W * s + 'px';
-      c.style.height = 900 * s + 'px';
-      made.push({ el: c, f, key });
-    }
-    return this.swapLayers(made);
-  }
-
-  private swapLayers(made: { el: HTMLCanvasElement; f: number; key: string }[]) {
-    const old = this.layerEls;
-    this.layerEls = made;
+    const made = await buildLayerEls(this.def, mood, this.maxRes());
     for (const l of made) {
+      this.sizeLayer(l.el);
       if (l.key === 'ground') this.world.prepend(l.el);
-      else if (l.key === 'front') this.el.insertBefore(l.el, this.fx.canvas);
       else this.el.insertBefore(l.el, this.world);
     }
-    return old;
+    this.layerEls = made;
   }
 
   /** Change the light (golden hour, rain, night) with a crossfade. */
@@ -247,33 +234,20 @@ export class PlaceScreen implements Screen {
     if (mood === this.moodKey) return;
     this.moodKey = mood;
     const keep = this.layerEls;
-    const m = MOODS[mood] || MOODS.day;
-    const art = this.def.art(m, mood, this.def.w);
-    const W = this.def.w, s = this.s, r = dpr();
-    const made: { el: HTMLCanvasElement; f: number; key: string }[] = [];
-    for (const [key, f, res] of LAYERS) {
-      const doc = art[key];
-      if (!doc) continue;
-      const c = await rasterize(doc, W, 900, s * r * res);
-      c.className = 'layer layer-' + key;
-      c.style.width = W * s + 'px';
-      c.style.height = 900 * s + 'px';
-      c.style.opacity = '0';
-      made.push({ el: c, f, key });
-    }
-    this.layerEls = [...keep, ...made];
+    const made = await buildLayerEls(this.def, mood, this.maxRes());
     for (const l of made) {
+      this.sizeLayer(l.el);
+      l.el.style.opacity = '0';
       const twin = keep.find((k) => k.key === l.key);
       if (twin) twin.el.after(l.el);
       else if (l.key === 'ground') this.world.prepend(l.el);
       else this.el.insertBefore(l.el, this.world);
     }
+    this.layerEls = [...keep, ...made];
+    this.lastCam = -1;
     this.applyTransforms();
     await tween(1400, (t) => made.forEach((l) => (l.el.style.opacity = String(t))));
-    for (const k of keep) {
-      k.el.remove();
-      k.el.width = 0;
-    }
+    for (const k of keep) freeLayer(k.el);
     this.layerEls = made;
   }
 
@@ -356,12 +330,21 @@ export class PlaceScreen implements Screen {
 
   // ------------------------------------------------------------ loop
 
+  /** About 30 frames per second is plenty for this game and halves the work on 120 Hz iPhones. */
   private loop(now: number) {
     if (!this.alive) return;
-    const dt = Math.min(0.05, (now - this.last) / 1000);
-    this.last = now;
-    this.step(dt);
     this.raf = requestAnimationFrame((t) => this.loop(t));
+    if (now - this.lastFrame < 26) return;
+    const dt = Math.min(0.08, (now - this.last) / 1000);
+    this.lastFrame = now;
+    this.last = now;
+    if (dt > 0.06) {
+      if (++this.slowFrames > 45) {
+        this.slowFrames = 0;
+        this.fx.lighten();
+      }
+    } else this.slowFrames = Math.max(0, this.slowFrames - 1);
+    this.step(dt);
   }
 
   private moveWalker(w: Walker, speed: number, dt: number): Walker {
@@ -409,15 +392,24 @@ export class PlaceScreen implements Screen {
     this.clem.update(dt);
     for (const n of this.npcs.values()) {
       const wd = n.def.wander;
-      if (wd && !this.busy) {
-        const tx = (n as { tx?: number }).tx ?? wd[0];
-        const dx = tx - n.a.x;
-        if (Math.abs(dx) < 3) (n as { tx?: number }).tx = n.a.x < (wd[0] + wd[1]) / 2 ? wd[1] : wd[0];
-        else {
-          n.a.x += Math.sign(dx) * 55 * dt;
-          n.a.dir = dx > 0 ? 1 : -1;
+      const st = n as { tx?: number; pause?: number };
+      if (wd && !this.busy && !save.flag('eco')) {
+        if ((st.pause ?? 0) > 0) {
+          st.pause! -= dt;
+          n.a.walking = false;
+        } else {
+          const tx = st.tx ?? wd[0];
+          const dx = tx - n.a.x;
+          if (Math.abs(dx) < 3) {
+            st.tx = wd[0] + Math.random() * (wd[1] - wd[0]);
+            st.pause = 3 + Math.random() * 6;
+            n.a.walking = false;
+          } else {
+            n.a.x += Math.sign(dx) * 55 * dt;
+            n.a.dir = dx > 0 ? 1 : -1;
+            n.a.walking = true;
+          }
         }
-        n.a.walking = Math.abs(dx) >= 3;
       } else if (wd) n.a.walking = false;
       n.a.update(dt);
     }
@@ -425,16 +417,22 @@ export class PlaceScreen implements Screen {
     const maxCam = Math.max(0, this.def.w - this.vw);
     const target = this.camTarget ?? clamp(this.clem.x - this.vw / 2 + this.clem.dir * 30, 0, maxCam);
     this.camX += (target - this.camX) * Math.min(1, dt * 3.2);
+    if (Math.abs(target - this.camX) < 0.05) this.camX = target;
     this.applyTransforms();
-    this.fx.update(dt, (this.camX - before) * this.s);
-    this.fx.draw();
+    if (this.fx.active()) {
+      this.fx.update(dt, (this.camX - before) * this.s);
+      this.fx.draw();
+    }
   }
 
   private placeActor(a: Actor, k = 1) {
     const W = this.def.walk;
     const depth = (0.92 + 0.16 * clamp((a.y - W.y0) / Math.max(1, W.y1 - W.y0), 0, 1)) * k * a.scale;
-    a.el.style.width = 120 * this.s * depth + 'px';
-    a.el.style.height = 172 * this.s * depth + 'px';
+    const key = `${a.x.toFixed(1)}|${a.y.toFixed(1)}|${depth.toFixed(3)}|${a.hidden}`;
+    if (key === a.placed) return;
+    a.placed = key;
+    a.el.style.width = (120 * this.s * depth).toFixed(1) + 'px';
+    a.el.style.height = (172 * this.s * depth).toFixed(1) + 'px';
     a.el.style.transform = `translate3d(${((a.x - 60 * depth) * this.s).toFixed(1)}px,${((a.y - 164 * depth) * this.s).toFixed(1)}px,0)`;
     a.el.style.zIndex = String(Math.round(a.y));
     a.el.style.display = a.hidden ? 'none' : '';
@@ -442,21 +440,27 @@ export class PlaceScreen implements Screen {
 
   private applyTransforms() {
     const s = this.s;
-    for (const l of this.layerEls) if (l.key !== 'ground') l.el.style.transform = `translate3d(${(-this.camX * l.f * s).toFixed(1)}px,0,0)`;
-    this.world.style.transform = `translate3d(${(-this.camX * s).toFixed(1)}px,0,0)`;
-    this.world.style.width = this.def.w * s + 'px';
+    if (Math.abs(this.camX - this.lastCam) > 0.02) {
+      this.lastCam = this.camX;
+      for (const l of this.layerEls) if (l.key !== 'ground') l.el.style.transform = `translate3d(${(-this.camX * l.f * s).toFixed(1)}px,0,0)`;
+      this.world.style.transform = `translate3d(${(-this.camX * s).toFixed(1)}px,0,0)`;
+    }
     this.placeActor(this.clem);
     if (this.sam) this.placeActor(this.sam);
     for (const n of this.npcs.values()) this.placeActor(n.a);
     for (const sp of this.sprites.values()) {
       const d = sp.def;
+      const key = `${d.x.toFixed(1)}|${d.y.toFixed(1)}`;
+      if ((sp as { placed?: string }).placed === key) continue;
+      (sp as { placed?: string }).placed = key;
       sp.el.style.width = d.w * s + 'px';
       sp.el.style.height = d.hgt * s + 'px';
       sp.el.style.transform = `translate3d(${((d.x - d.w / 2) * s).toFixed(1)}px,${((d.y - d.hgt) * s).toFixed(1)}px,0)`;
       sp.el.style.zIndex = String(Math.round(d.y));
     }
     for (const p of this.pigeons) {
-      if (p.gone) continue;
+      if (p.gone || p.placed) continue;
+      p.placed = true;
       p.el.style.width = 28 * s + 'px';
       p.el.style.height = 18 * s + 'px';
       p.el.style.transform = `translate3d(${((p.x - 14) * s).toFixed(1)}px,${((p.y - 14) * s).toFixed(1)}px,0)`;

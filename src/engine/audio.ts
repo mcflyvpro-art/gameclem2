@@ -27,7 +27,7 @@ class Sound {
   private musicBus!: GainNode;
   private sfxBus!: GainNode;
   private ambBus!: GainNode;
-  private verb!: ConvolverNode;
+  private verb!: AudioNode;
   private theme: Theme | null = null;
   private themeId: string | null = null;
   private step = 0;
@@ -56,11 +56,19 @@ class Sound {
     this.master = ctx.createGain();
     this.master.gain.value = save.data.sound ? 0.9 : 0;
     this.master.connect(ctx.destination);
-    this.verb = ctx.createConvolver();
-    this.verb.buffer = this.impulse(2.8);
-    const verbGain = ctx.createGain();
-    verbGain.gain.value = 0.55;
-    this.verb.connect(verbGain).connect(this.master);
+    // A soft echo instead of a convolution reverb: a fraction of the CPU, which matters on a phone.
+    const inGain = ctx.createGain();
+    inGain.gain.value = 0.35;
+    const delay = ctx.createDelay(1);
+    delay.delayTime.value = 0.26;
+    const fb = ctx.createGain();
+    fb.gain.value = 0.32;
+    const tone = ctx.createBiquadFilter();
+    tone.type = 'lowpass';
+    tone.frequency.value = 1700;
+    inGain.connect(delay).connect(tone).connect(fb).connect(delay);
+    tone.connect(this.master);
+    this.verb = inGain;
     this.musicBus = ctx.createGain();
     this.musicBus.gain.value = 0.5;
     this.musicBus.connect(this.master);
@@ -85,21 +93,18 @@ class Sound {
   private pendingTheme: ThemeId | null = null;
   private pendingAmb: 'rain' | 'birds' | 'sea' | 'night' | 'none' | null = null;
 
+  /** Called when the app goes to the background: stop all audio work. */
+  pause() {
+    if (this.ctx && this.ctx.state === 'running') this.ctx.suspend().catch(() => {});
+  }
+  resume() {
+    if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
+  }
+
   setSound(on: boolean) {
     save.data.sound = on;
     save.persist();
     if (this.ctx) this.master.gain.setTargetAtTime(on ? 0.9 : 0, this.ctx.currentTime, 0.1);
-  }
-
-  private impulse(sec: number) {
-    const ctx = this.ctx!;
-    const len = Math.floor(ctx.sampleRate * sec);
-    const buf = ctx.createBuffer(2, len, ctx.sampleRate);
-    for (let c = 0; c < 2; c++) {
-      const d = buf.getChannelData(c);
-      for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len) ** 3;
-    }
-    return buf;
   }
 
   private noiseBuf() {

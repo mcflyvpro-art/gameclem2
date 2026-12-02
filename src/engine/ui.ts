@@ -56,7 +56,7 @@ export function say(lines: Line[]) {
       typing = window.setInterval(() => {
         shown += 1;
         text.textContent = full.slice(0, shown);
-        if (who !== 'off' && shown % 3 === 0) sound.sfx('blip');
+        if (who !== 'off' && shown % 4 === 0) sound.sfx('blip');
         if (shown >= full.length) {
           clearInterval(typing);
           typing = 0;

@@ -1,5 +1,4 @@
 /** Screen-space effects: rain, petals, golden dust, fireflies, birds, and the Patrouille de France. */
-import { dpr } from './util';
 
 export type Fx = 'rain' | 'petals' | 'dust' | 'fireflies' | 'jets' | 'birds' | 'leaves';
 
@@ -56,12 +55,30 @@ export class FxLayer {
   resize(w: number, h: number) {
     this.w = w;
     this.h = h;
-    this.r = dpr();
+    this.r = Math.min(window.devicePixelRatio || 1, 1.5);
     this.canvas.width = Math.round(w * this.r);
     this.canvas.height = Math.round(h * this.r);
     this.canvas.style.width = w + 'px';
     this.canvas.style.height = h + 'px';
   }
+
+  /** Is there anything to draw at all? When not, the canvas is left alone. */
+  active() {
+    const busy = this.kinds.size > 0 || this.jets.length > 0 || this.birds.length > 0 || !!this.heart;
+    if (!busy && this.dirty) {
+      this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
+      this.dirty = false;
+    }
+    if (busy) this.dirty = true;
+    return busy;
+  }
+
+  /** Halve every particle set, used when the phone struggles. */
+  lighten() {
+    for (const k in this.parts) this.parts[k] = this.parts[k].slice(0, Math.ceil(this.parts[k].length / 2));
+  }
+
+  private dirty = false;
 
   set(list: Fx[]) {
     this.kinds = new Set(list);
@@ -69,7 +86,7 @@ export class FxLayer {
   }
 
   private spawn(k: Fx): P[] {
-    const n = { rain: 170, petals: 22, dust: 40, fireflies: 22, leaves: 10, jets: 0, birds: 0 }[k];
+    const n = { rain: 110, petals: 14, dust: 22, fireflies: 14, leaves: 7, jets: 0, birds: 0 }[k];
     const out: P[] = [];
     for (let i = 0; i < n; i++) out.push(this.one(k, true));
     return out;
@@ -258,12 +275,9 @@ export class FxLayer {
         }
         c.globalAlpha = 1;
       } else if (k === 'dust') {
-        c.fillStyle = '#fff3c4';
         for (const p of arr) {
-          c.globalAlpha = 0.35 + 0.35 * Math.sin(p.ph * 2);
-          c.beginPath();
-          c.arc(p.x, p.y, p.s, 0, Math.PI * 2);
-          c.fill();
+          c.globalAlpha = 0.3 + 0.3 * Math.sin(p.ph * 2);
+          c.drawImage(this.glowSprite, p.x - p.s * 2, p.y - p.s * 2, p.s * 4, p.s * 4);
         }
         c.globalAlpha = 1;
       } else if (k === 'fireflies') {

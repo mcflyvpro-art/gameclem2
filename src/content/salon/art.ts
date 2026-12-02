@@ -44,7 +44,7 @@ function foliageTop(b: B, xs: number[], col = MAT.leaf2) {
 export function artGambetta(m: MoodP, mood: string, W: number): Layers {
   const night = mood === 'night';
   const bs = new B(m, 11);
-  sky(bs, W, H, { sunX: L(0.05)(1250), sunY: 150, sunR: 30, clouds: 6, stars: night });
+  sky(bs, W, H, { sunX: L(0.28)(1250), sunY: 150, sunR: 30, clouds: 6, stars: night });
 
   const bf = new B(m, 12);
   const F = L(0.28);
@@ -93,7 +93,7 @@ export function artGambetta(m: MoodP, mood: string, W: number): Layers {
 export function artHopital(m: MoodP, mood: string, W: number): Layers {
   const wet = mood === 'rain';
   const bs = new B(m, 21);
-  sky(bs, W, H, wet || mood === 'grey' ? { clouds: 12 } : { sunX: L(0.05)(1000), sunY: 170, sunR: 30, clouds: 8 });
+  sky(bs, W, H, wet || mood === 'grey' ? { clouds: 12 } : { sunX: L(0.28)(1000), sunY: 170, sunR: 30, clouds: 8 });
 
   const bf = new B(m, 22);
   const F = L(0.28);
@@ -177,7 +177,7 @@ export function artHopital(m: MoodP, mood: string, W: number): Layers {
 
 export function artRuelle(m: MoodP, mood: string, W: number): Layers {
   const bs = new B(m, 31);
-  sky(bs, W, H, { sunX: L(0.05)(1010), sunY: 590, sunR: 52, clouds: 5, stars: mood === 'night' });
+  sky(bs, W, H, { sunX: L(0.28)(1010), sunY: 590, sunR: 52, clouds: 5, stars: mood === 'night' });
 
   const bf = new B(m, 32);
   hills(bf, 900, 650, 60, mix('#b4839c', m.haze, 0.35), 11);
@@ -248,7 +248,7 @@ export function artRuelle(m: MoodP, mood: string, W: number): Layers {
 
 export function artBabylone(m: MoodP, mood: string, W: number): Layers {
   const bs = new B(m, 41);
-  sky(bs, W, H, { sunX: L(0.05)(900), sunY: 520, sunR: 36, clouds: 4, stars: true });
+  sky(bs, W, H, { sunX: L(0.28)(900), sunY: 520, sunR: 36, clouds: 4, stars: true });
 
   const bf = new B(m, 42);
   const F = L(0.28);
@@ -291,7 +291,7 @@ export function artBabylone(m: MoodP, mood: string, W: number): Layers {
   const bfr = new B(m, 45);
   for (let i = 0; i < 30; i++) {
     const left = i % 2 === 0;
-    const x = left ? -60 + bfr.r() * 140 : W - 80 + bfr.r() * 140 + (L(1.16)(W) - W);
+    const x = left ? -60 + bfr.r() * 140 : W - 80 + bfr.r() * 140;
     const y = -40 + bfr.r() * 400;
     bfr.add(`<circle cx="${x.toFixed(0)}" cy="${y.toFixed(0)}" r="${(26 + bfr.r() * 36).toFixed(0)}" fill="${bfr.c(i % 3 ? MAT.leaf3 : MAT.leaf2)}"/>`);
   }

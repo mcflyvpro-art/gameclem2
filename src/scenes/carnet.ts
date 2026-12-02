@@ -35,9 +35,11 @@ export function openCarnet() {
 <div class="stats"><div><b>${d.darons.length}</b><span>darons notés</span></div><div><b>${d.secrets.length}</b><span>secrets trouvés</span></div><div><b>${d.souvenirs.length}</b><span>souvenirs</span></div></div>
 <h3>Succès</h3>${d.achievements.length ? `<ul class="ach">${d.achievements.map((a) => `<li>${esc(a)}</li>`).join('')}</ul>` : '<p class="carnet-soon">Aucun pour l\'instant.</p>'}`;
     } else {
+      const eco = !!d.flags.eco;
       body = `<div class="set-row"><span>Son</span><button class="big-b ${d.sound ? '' : 'ghost'} set-sound">${d.sound ? 'Activé' : 'Coupé'}</button></div>
+<div class="set-row"><span>Mode économie<small class="set-sub">Moins d'effets, pour un téléphone qui chauffe</small></span><button class="big-b ${eco ? '' : 'ghost'} set-eco">${eco ? 'Activé' : 'Désactivé'}</button></div>
 <div class="set-row"><span>Recommencer depuis le début</span><button class="big-b ghost set-reset">Effacer</button></div>
-<p class="carnet-soon">Comme un phare · version de test 0.1 · ta progression est enregistrée sur ce téléphone.</p>`;
+<p class="carnet-soon">Comme un phare · version de test 0.2 · ta progression est enregistrée sur ce téléphone.</p>`;
     }
     book.innerHTML = `<div class="carnet-head"><b>Le carnet</b><button class="carnet-x" aria-label="Fermer">×</button></div>
 <div class="carnet-tabs">${tabs.map((t, i) => `<button class="${i === tab ? 'on' : ''}" data-t="${i}">${t}</button>`).join('')}</div>
@@ -50,6 +52,11 @@ export function openCarnet() {
         render();
       }),
     );
+    book.querySelector('.set-eco')?.addEventListener('click', () => {
+      save.set('eco', !save.data.flags.eco);
+      document.body.classList.toggle('eco', !!save.data.flags.eco);
+      render();
+    });
     book.querySelector('.set-sound')?.addEventListener('click', () => {
       sound.setSound(!save.data.sound);
       render();
