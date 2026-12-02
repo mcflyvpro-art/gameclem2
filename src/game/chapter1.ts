@@ -12,6 +12,7 @@ import { weldomGame } from '../minigames/weldom';
 import { chapterCard, chapterEnd } from './cards';
 import { busArrives } from './bus86';
 import { townEvents } from './town';
+import { rose } from './common';
 import type { World } from './world';
 
 pixelSpeaker('p_curly', 'Le garçon bouclé', 'sprites/p_curly.png');
@@ -23,13 +24,6 @@ pixelSpeaker('daron', 'Le monsieur', 'sprites/daron.png');
 
 const done = (k: string) => !!save.flag('ch1:' + k);
 const mark = (k: string) => save.set('ch1:' + k);
-
-export function rose(id: string) {
-  if (save.add('roses', id)) {
-    sound.sfx('rose');
-    toast('Rose blanche trouvée', 'rose', `${save.data.roses.length} / 20`);
-  }
-}
 
 const CLUES = () =>
   phoneSheet('Sam', [
@@ -56,15 +50,6 @@ export async function chapter1(w: World) {
   // passers-by
   w.addNpc({ id: 'walker1', sheet: 'walker1', at: 'salon:musicien', path: [[24, 32.6], [34.5, 32.6], [34.5, 38.8], [26, 38.8]] });
   w.addNpc({ id: 'walker2', sheet: 'walker2', at: [3, 41.0], map: 'salon', path: [[3, 41.0], [20, 41.0], [20, 46.9], [3, 46.9]] });
-
-  if (done('end')) {
-    // chapter finished: free walk around Salon with Sam until the next chapter exists
-    w.spawnPlayer('salon:bus', 'down');
-    w.addNpc({ id: 'sam', sheet: 'sam', at: [30.2, 46.6], map: 'salon', dir: 'left' });
-    w.makeFollower('sam');
-    w.objective('Chapitre 2 : bientôt. Balade libre dans Salon.', null);
-    return new Promise<void>(() => {});
-  }
 
   w.addNpc({ id: 'daron', sheet: 'daron', at: [28.6, 33.5], map: 'salon', dir: 'left' });
   w.talkTo('daron', async () => {

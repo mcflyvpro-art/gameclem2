@@ -5,11 +5,12 @@ import mapkit
 import props
 import salon
 import interiors
+import ruelles
 
 PREVIEW = sys.argv[1] if len(sys.argv) > 1 else None
 
 props.build()
-maps = [salon.build()] + interiors.build_all(random.Random(3))
+maps = [salon.build(), ruelles.build()] + interiors.build_all(random.Random(3))
 for m in maps:
     m.save()
     if PREVIEW:

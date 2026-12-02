@@ -13,8 +13,19 @@ import { h } from '../engine/util';
 
 export type Dir = 'up' | 'left' | 'down' | 'right';
 const ROW: Record<Dir, number> = { up: 0, left: 1, down: 2, right: 3 };
-export const SHEETS = ['clem', 'sam', 'p_curly', 'p_brown', 'p_tee', 'p_dark', 'p_girl', 'daron', 'walker1', 'walker2'];
-export const MAPS = ['salon', 'monoprix', 'columbus', 'cinema', 'weldom', 'boulangerie', 'sushi'];
+export const SHEETS = ['clem', 'sam', 'p_curly', 'p_brown', 'p_tee', 'p_dark', 'p_girl', 'daron', 'walker1', 'walker2',
+  'virginie', 'seb', 'oscar', 'jeanne', 'maman', 'papa', 'surveillant', 'eleve1', 'eleve2', 'eleve3', 'eleve4', 'controleur', 'clem_ete', 'sam_ete'];
+/** Animal sheets: four rows (up, left, down, right), three walk frames and an idle frame. */
+export const ANIMALS: Record<string, number> = { bianca: 32, quino: 32, tahaa: 32, horse: 64 };
+export const SALON_MAPS = ['salon', 'monoprix', 'columbus', 'cinema', 'weldom', 'boulangerie', 'sushi'];
+export type Mood = null | 'rain' | 'golden' | 'night' | 'dusk' | 'dream';
+const MOODS: Record<string, { mul: number; add?: number; addA?: number }> = {
+  rain: { mul: 0x8f9bb8 },
+  golden: { mul: 0xffc48a, add: 0x4a1e08, addA: 0.42 },
+  dusk: { mul: 0xe0a0b4, add: 0x2a0a24, addA: 0.3 },
+  night: { mul: 0x5c6aa8 },
+  dream: { mul: 0xd8c8ff, add: 0x201040, addA: 0.4 },
+};
 const T = 32;
 const SPEED = 96;
 const OVER = 1_000_000;
@@ -91,6 +102,13 @@ export class World extends Phaser.Scene {
   private layer: Phaser.GameObjects.GameObject[] = [];
   private anims2: { spr: Phaser.GameObjects.Image; frames: string[]; i: number }[] = [];
   private cars: Car[] = [];
+  private watchers = new Map<string, { range: number; fov: number; onSee: () => void; cool: number }>();
+  private cones!: Phaser.GameObjects.Graphics;
+  private moodMul: Phaser.GameObjects.Rectangle | null = null;
+  private moodAdd: Phaser.GameObjects.Rectangle | null = null;
+  private rain: Phaser.GameObjects.Particles.ParticleEmitter | null = null;
+  private splash: Phaser.GameObjects.Particles.ParticleEmitter | null = null;
+  mood: Mood = null;
   private birds: Bird[] = [];
   private zoneName = '';
   private animT = 0;
@@ -100,21 +118,22 @@ export class World extends Phaser.Scene {
   private onReady!: () => void;
   ready = new Promise<void>((r) => (this.onReady = r));
 
-  constructor(public hud: Hud, public startMap: string) {
+  constructor(public hud: Hud, public startMap: string, public mapList: string[] = SALON_MAPS) {
     super('world');
   }
 
   preload() {
     this.load.atlas('props', 'maps/props.png', 'maps/props.json');
-    for (const k of MAPS) {
+    for (const k of this.mapList) {
       this.load.image('g:' + k, `maps/${k}/ground.png`);
       this.load.json('m:' + k, `maps/${k}/map.json`);
     }
     for (const s of SHEETS) this.load.spritesheet(s, `sprites/${s}.png`, { frameWidth: 64, frameHeight: 64 });
+    for (const [s, f] of Object.entries(ANIMALS)) this.load.spritesheet(s, `sprites/${s}.png`, { frameWidth: f, frameHeight: f });
   }
 
   create() {
-    for (const k of MAPS) {
+    for (const k of this.mapList) {
       const data = this.cache.json.get('m:' + k) as MapData;
       const cw = (data.w * T) / data.cell, ch = (data.h * T) / data.cell;
       const bits = Uint8Array.from(atob(data.solid), (c) => c.charCodeAt(0));
@@ -128,7 +147,14 @@ export class World extends Phaser.Scene {
         this.anims.create({ key: `${s}-walk-${d}`, frames: this.anims.generateFrameNumbers(s, { start: r * 9 + 1, end: r * 9 + 8 }), frameRate: 11, repeat: -1 });
         this.anims.create({ key: `${s}-idle-${d}`, frames: this.anims.generateFrameNumbers(s, { frames: [(4 + r) * 9, (4 + r) * 9 + 1] }), frameRate: 1.5, repeat: -1 });
       }
+    for (const s of Object.keys(ANIMALS))
+      for (const d of Object.keys(ROW) as Dir[]) {
+        const r = ROW[d];
+        this.anims.create({ key: `${s}-walk-${d}`, frames: this.anims.generateFrameNumbers(s, { frames: [r * 4, r * 4 + 1, r * 4 + 2, r * 4 + 1] }), frameRate: 9, repeat: -1 });
+        this.anims.create({ key: `${s}-idle-${d}`, frames: this.anims.generateFrameNumbers(s, { frames: [r * 4 + 3] }), frameRate: 1, repeat: -1 });
+      }
     this.makeCritterTextures();
+    this.cones = this.add.graphics().setDepth(-OVER + 1);
     this.marker = this.add.graphics().setDepth(OVER * 3);
     this.cameras.main.setRoundPixels(true);
     this.keys = this.input.keyboard?.createCursorKeys();
@@ -136,6 +162,7 @@ export class World extends Phaser.Scene {
     this.player = this.add.sprite(0, 0, 'clem').setOrigin(0.5, 0.94);
     this.cameras.main.startFollow(this.player, true, 0.14, 0.14, 0, 16);
     this.buildMap(this.startMap);
+    this.hud.onTap = (x, y) => this.tap(x, y);
     this.onReady();
   }
 
@@ -168,6 +195,7 @@ export class World extends Phaser.Scene {
       }
     }
     for (const n of this.npcs.values()) if (n.map === key) this.showNpc(n);
+    for (const q of this.pickups) if (q.map === key) this.showPickup(q);
     const zoom = this.cameras.main.zoom || 1;
     const vw = this.scale.width / zoom, vh = this.scale.height / zoom;
     const mw = d.w * T, mh = d.h * T;
@@ -285,7 +313,7 @@ export class World extends Phaser.Scene {
   }
 
   private showNpc(n: Npc) {
-    n.spr = this.add.sprite(n.x, n.y, n.key).setOrigin(0.5, 0.94).setDepth(n.y);
+    n.spr = this.add.sprite(n.x, n.y, n.key).setOrigin(0.5, ANIMALS[n.key] === 32 ? 0.88 : 0.94).setDepth(n.y);
     this.anim(n.spr, n.key, false, n.dir);
   }
 
@@ -356,14 +384,16 @@ export class World extends Phaser.Scene {
 
   /** A little bubble above someone: '!' surprise, '♥' love, '?' puzzled, '…' silence, '♪' music. */
   emote(spr: Phaser.GameObjects.Sprite, mark: string) {
-    const c = this.add.container(spr.x, spr.y - 66).setDepth(OVER * 2);
-    const g = this.add.graphics();
-    g.fillStyle(0x2a1a33, 1).fillRect(-11, -12, 22, 20);
-    g.fillStyle(0xffffff, 1).fillRect(-10, -11, 20, 18);
-    g.fillStyle(0x2a1a33, 1).fillRect(-2, 8, 4, 2);
-    g.fillStyle(0xffffff, 1).fillRect(-1, 7, 2, 3);
+    const top = ANIMALS[spr.texture.key] === 32 ? 30 : 66;
+    const c = this.add.container(spr.x, spr.y - top).setDepth(OVER * 2);
     const color = mark === '♥' ? '#e2557f' : '#2a1a33';
     const txt = this.add.text(0, -2, mark, { fontFamily: 'Pixelify Sans, monospace', fontSize: '14px', color, fontStyle: 'bold' }).setOrigin(0.5);
+    const hw = Math.max(11, Math.ceil(txt.width / 2) + 5);
+    const g = this.add.graphics();
+    g.fillStyle(0x2a1a33, 1).fillRect(-hw, -12, hw * 2, 20);
+    g.fillStyle(0xffffff, 1).fillRect(-hw + 1, -11, hw * 2 - 2, 18);
+    g.fillStyle(0x2a1a33, 1).fillRect(-2, 8, 4, 2);
+    g.fillStyle(0xffffff, 1).fillRect(-1, 7, 2, 3);
     c.add([g, txt]);
     c.setScale(0.4);
     this.tweens.add({ targets: c, scale: 1, duration: 160, ease: 'Back.Out' });
@@ -440,8 +470,78 @@ export class World extends Phaser.Scene {
 
   // ------------------------------------------------------------ town life
 
+  // ------------------------------------------------------------ taps on Clem: the fou rire
+
+  private tickles: number[] = [];
+  /** Called when Clem bursts out laughing (3 quick taps on her). */
+  onLaugh: (() => void) | null = null;
+
+  private tap(cx: number, cy: number) {
+    const r = this.game.canvas.getBoundingClientRect();
+    const p = this.cameras.main.getWorldPoint(cx - r.left, cy - r.top);
+    if (Math.abs(p.x - this.player.x) > 22 || p.y > this.player.y + 6 || p.y < this.player.y - 56) return;
+    const now = this.time.now;
+    this.tickles = this.tickles.filter((t) => now - t < 1400);
+    this.tickles.push(now);
+    if (this.tickles.length < 3) {
+      this.emote(this.player, this.tickles.length === 1 ? 'hé' : 'hihi');
+      return;
+    }
+    this.tickles = [];
+    save.data.fous = (save.data.fous || 0) + 1;
+    save.persist();
+    const marks = ['HA', 'HAHA', 'HAHAHA'];
+    marks.forEach((m, i) => this.time.delayedCall(i * 420, () => this.emote(this.player, m)));
+    this.tweens.add({ targets: this.player, y: this.player.y - 3, duration: 90, yoyo: true, repeat: 5 });
+    if (this.follower) this.time.delayedCall(700, () => this.follower && this.emote(this.follower, '♥'));
+    for (const n of this.npcs.values())
+      if (n.spr && Math.hypot(n.spr.x - this.player.x, n.spr.y - this.player.y) < 120) this.time.delayedCall(500 + Math.random() * 500, () => n.spr && this.emote(n.spr, 'ha'));
+    this.onLaugh?.();
+  }
+
+  // ------------------------------------------------------------ pickups (roses, doudous, secrets)
+
+  private pickups: { id: string; map: string; x: number; y: number; tex: string; fn: () => void; spr: Phaser.GameObjects.Image | null }[] = [];
+
+  /** Something shiny to pick up by walking on it. */
+  pickup(o: { id: string; at: Where; map?: string; tex: 'rose' | 'doudou' | 'star' | 'note'; fn: () => void }) {
+    const p = this.where(o.at, o.map);
+    this.pickups = this.pickups.filter((q) => q.id !== o.id);
+    const q = { id: o.id, map: p.map, x: p.x, y: p.y, tex: o.tex, fn: o.fn, spr: null as Phaser.GameObjects.Image | null };
+    this.pickups.push(q);
+    if (p.map === this.cur?.data.key) this.showPickup(q);
+  }
+
+  private showPickup(q: { x: number; y: number; tex: string; spr: Phaser.GameObjects.Image | null }) {
+    q.spr = this.add.image(q.x, q.y - 6, 'pk-' + q.tex).setOrigin(0.5, 1).setDepth(q.y);
+    this.tweens.add({ targets: q.spr, y: q.y - 11, duration: 700, yoyo: true, repeat: -1, ease: 'Sine.InOut' });
+    this.layer.push(q.spr);
+  }
+
+  private checkPickups() {
+    for (const q of [...this.pickups]) {
+      if (q.map !== this.cur.data.key || !q.spr) continue;
+      if (Math.hypot(q.x - this.player.x, q.y - this.player.y) < 20) {
+        this.pickups.splice(this.pickups.indexOf(q), 1);
+        this.tweens.killTweensOf(q.spr);
+        this.tweens.add({ targets: q.spr, y: q.spr.y - 26, alpha: 0, duration: 400, onComplete: () => q.spr?.destroy() });
+        q.fn();
+      }
+    }
+  }
+
   private makeCritterTextures() {
     const g = this.add.graphics();
+    const px = (rows: string[], pal: Record<string, number>, key: string) => {
+      g.clear();
+      rows.forEach((r, y) => [...r].forEach((ch, x) => { if (pal[ch] !== undefined) g.fillStyle(pal[ch], 1).fillRect(x, y, 1, 1); }));
+      g.generateTexture(key, rows[0].length, rows.length);
+    };
+    const O = 0x2a1a33;
+    px(['....OOO....', '...OwwwO...', '..OwwvwwO..', '..OwvwvwO..', '..OwwwwwO..', '...OwwwO...', '....OOO....', '.....g.....', '...gg g....', '.....g.gg..', '.....g.....'], { O, w: 0xffffff, v: 0xe8dfe8, g: 0x5fa86a }, 'pk-rose');
+    px(['...g.g.g...', '..ggggggg..', '.OrrrrrrrO.', 'OrrwrrrwrrO', 'OrrrrrrrrrO', 'OrrkrrrkrrO', '.OrrrmrrrO.', '..OrrrrrO..', '...OrrrO...', '....OOO....'], { O, g: 0x5fa86a, r: 0xf0566e, w: 0xfff0a0, k: 0x2a1a33, m: 0xffa0b0 }, 'pk-doudou');
+    px(['.....O.....', '....OyO....', '....OyO....', 'OOOOOyOOOOO', '.OyyyyyyyO.', '..OyyyyyO..', '..OyyOyyO..', '.OyO...OyO.', '.OO.....OO.'], { O, y: 0xffd34d }, 'pk-star');
+    px(['OOOOOOOOO', 'OwwwwwwwO', 'OwkkkkwwO', 'OwwwwwwwO', 'OwkkkkkwO', 'OwwwwwwwO', 'OwkkkwwwO', 'OOOOOOOOO'], { O, w: 0xfff6e6, k: 0x9a8aa0 }, 'pk-note');
     const pigeon = (key: string, peck: boolean, wings: boolean) => {
       g.clear();
       g.fillStyle(0x3a3542, 0.35).fillRect(1, 9, 9, 2);
@@ -460,6 +560,13 @@ export class World extends Phaser.Scene {
       g.fillStyle(0xd8735a, 1).fillRect(4, 9, 1, 1).fillRect(6, 9, 1, 1);
       g.generateTexture(key, 13, 11);
     };
+    g.clear();
+    g.fillStyle(0xc8dcf0, 0.9).fillRect(0, 0, 1, 7);
+    g.fillStyle(0xffffff, 0.9).fillRect(0, 0, 1, 2);
+    g.generateTexture('drop', 1, 7);
+    g.clear();
+    g.lineStyle(1, 0xd8e8f8, 0.9).strokeEllipse(5, 2, 9, 3);
+    g.generateTexture('splash', 11, 5);
     pigeon('pigeon0', false, false);
     pigeon('pigeon1', true, false);
     pigeon('pigeon2', false, true);
@@ -659,6 +766,8 @@ export class World extends Phaser.Scene {
     }
 
     this.updateLife(dt);
+    this.updateWatchers(dt);
+    this.checkPickups();
 
     // 60 frames per second only while something moves; 30 otherwise, to keep the phone cool
     const busy = (mag > 0.15 || this.tweens.getTweens().length > 0) && !save.flag('eco');
@@ -690,6 +799,105 @@ export class World extends Phaser.Scene {
       this.hud.setAction(best ? best.label : null, best ? () => this.runUse(best!) : null);
     }
     this.drawMarker();
+  }
+
+  // ------------------------------------------------------------ moods and weather
+
+  /** Colours the whole scene: rain (grey-blue, with drops), golden hour, dusk, night, dream. */
+  setMood(m: Mood) {
+    this.mood = m;
+    this.moodMul?.destroy();
+    this.moodAdd?.destroy();
+    this.moodMul = this.moodAdd = null;
+    this.rain?.destroy();
+    this.splash?.destroy();
+    this.rain = this.splash = null;
+    if (!m) return;
+    const cfg = MOODS[m];
+    const W = this.scale.width, H = this.scale.height;
+    this.moodMul = this.add.rectangle(0, 0, W * 2, H * 2, cfg.mul).setOrigin(0).setScrollFactor(0).setDepth(OVER * 2 - 2).setBlendMode(Phaser.BlendModes.MULTIPLY);
+    if (cfg.add) this.moodAdd = this.add.rectangle(0, 0, W * 2, H * 2, cfg.add, cfg.addA).setOrigin(0).setScrollFactor(0).setDepth(OVER * 2 - 1).setBlendMode(Phaser.BlendModes.ADD);
+    if (m === 'rain') {
+      const zoom = this.cameras.main.zoom || 1;
+      this.rain = this.add.particles(0, 0, 'drop', {
+        x: { min: -40, max: W / zoom + 40 }, y: -10, lifespan: 900, speedY: { min: 420, max: 520 }, speedX: -60,
+        quantity: 3, frequency: 22, alpha: { start: 0.75, end: 0.5 },
+      }).setScrollFactor(0).setDepth(OVER * 2 - 3);
+      this.splash = this.add.particles(0, 0, 'splash', {
+        x: { min: 0, max: W / zoom }, y: { min: 0, max: H / zoom }, lifespan: 260, scale: { start: 0.5, end: 1.3 },
+        alpha: { start: 0.7, end: 0 }, quantity: 2, frequency: 40,
+      }).setScrollFactor(0).setDepth(OVER * 2 - 4);
+    }
+  }
+
+  /** Fades the mood colouring (1 = full, 0 = none), e.g. when the colours open up during the kiss. */
+  moodAlpha(a: number) {
+    this.moodMul?.setAlpha(a);
+    this.moodAdd?.setAlpha(a * (MOODS[this.mood || '']?.addA ?? 1));
+  }
+
+  /** Slows the rain down (1 = normal, 0.05 = almost frozen in the air). */
+  rainSpeed(k: number) {
+    if (this.rain) this.rain.timeScale = k;
+    if (this.splash) this.splash.timeScale = k;
+  }
+
+  // ------------------------------------------------------------ stealth
+
+  /** An NPC that must not see Clem: a cone in front of them; onSee fires when she is spotted. */
+  watch(id: string, o: { range?: number; fov?: number; onSee: () => void }) {
+    this.watchers.set(id, { range: o.range ?? 110, fov: o.fov ?? 0.75, onSee: o.onSee, cool: 0 });
+  }
+
+  unwatch(id?: string) {
+    if (id) this.watchers.delete(id);
+    else this.watchers.clear();
+    this.cones.clear();
+  }
+
+  private seeLine(x0: number, y0: number, x1: number, y1: number) {
+    const d = Math.hypot(x1 - x0, y1 - y0), n = Math.ceil(d / 6);
+    for (let i = 1; i < n; i++) if (this.solidAt(x0 + ((x1 - x0) * i) / n, y0 - 8 + ((y1 - y0) * i) / n)) return false;
+    return true;
+  }
+
+  private updateWatchers(dt: number) {
+    const g = this.cones;
+    g.clear();
+    if (!this.watchers.size) return;
+    const ang = { up: -Math.PI / 2, down: Math.PI / 2, left: Math.PI, right: 0 };
+    for (const [id, wt] of this.watchers) {
+      const n = this.npcs.get(id);
+      if (!n?.spr || n.map !== this.cur.data.key) continue;
+      wt.cool = Math.max(0, wt.cool - dt);
+      const a0 = ang[n.dir];
+      const ox = n.spr.x, oy = n.spr.y - 8;
+      // the cone, drawn as a fan that stops at walls
+      const pts: [number, number][] = [[ox, oy]];
+      for (let k = -6; k <= 6; k++) {
+        const a = a0 + (k / 6) * wt.fov;
+        let r = 8;
+        while (r < wt.range && !this.solidAt(ox + Math.cos(a) * r, oy + Math.sin(a) * r)) r += 6;
+        pts.push([ox + Math.cos(a) * r, oy + Math.sin(a) * r]);
+      }
+      g.fillStyle(wt.cool > 0 ? 0xff5a5a : 0xfff2a0, 0.28);
+      g.beginPath();
+      g.moveTo(pts[0][0], pts[0][1]);
+      for (const p of pts.slice(1)) g.lineTo(p[0], p[1]);
+      g.closePath();
+      g.fillPath();
+      if (this.locked || wt.cool > 0) continue;
+      const dx = this.player.x - ox, dy = this.player.y - 8 - oy, d = Math.hypot(dx, dy);
+      if (d > wt.range) continue;
+      let da = Math.atan2(dy, dx) - a0;
+      while (da > Math.PI) da -= Math.PI * 2;
+      while (da < -Math.PI) da += Math.PI * 2;
+      if (Math.abs(da) <= wt.fov && this.seeLine(ox, oy + 8, this.player.x, this.player.y)) {
+        wt.cool = 2.5;
+        this.emote(n.spr, '!');
+        wt.onSee();
+      }
+    }
   }
 
   private checkWarps() {
@@ -810,12 +1018,12 @@ export class WorldScreen implements Screen {
   hud = new Hud();
   game!: Phaser.Game;
   scene!: World;
-  constructor(private mapKey: string, private script: (w: World) => Promise<void>) {}
+  constructor(private mapKey: string, private script: (w: World) => Promise<void>, private mapList: string[] = SALON_MAPS) {}
 
   async enter() {
     const host = h('div', 'game-host');
     this.el.append(host, this.hud.el);
-    this.scene = new World(this.hud, this.mapKey);
+    this.scene = new World(this.hud, this.mapKey, this.mapList);
     this.game = new Phaser.Game({
       type: Phaser.AUTO,
       parent: host,

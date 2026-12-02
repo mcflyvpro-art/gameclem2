@@ -199,6 +199,17 @@ def build():
     # ============================================================ the Montée (pebble lane under the rock)
     m.paste(G.calade(W, 3 * T, rng), 0, 16 * T)
     m.shade(0, 16 * T, W, 4, 70, 1)
+    # the way into the old lanes (west end of the Montée): a dark stone gate
+    gate = stone_wall(2 * T, 5 * T, rng, (176, 166, 146))
+    gd = ImageDraw.Draw(gate)
+    gd.rectangle([0, 2 * T, 40, 5 * T], fill=(40, 32, 36, 255))
+    gd.pieslice([-40, 2 * T - 30, 40, 2 * T + 30], 270, 90, fill=(40, 32, 36, 255))
+    m.paste(gate, 0, 14 * T)
+    m.block(0, 14 * T, 2 * T, 16 * T)
+    m.block(0, 19 * T, 2 * T, 19 * T + 8)
+    m.warp('ruelles', 0, 16 * T, 10, 3 * T, to='ruelles', spawn='from_salon', dir='left')
+    m.spot('from_ruelles', 1.6, 17.6)
+    m.zone('Vers les ruelles', 0, 15 * T, 3 * T, 4 * T)
     m.paste(G.gravel((56 - px0) * T, 6, rng, (180, 164, 130)), px0 * T, 16 * T - 3)
 
     # ============================================================ ROW 1 (facades on y = 27)
@@ -223,7 +234,7 @@ def build():
     d1 = place_row(m, 0, 27, left1a, doors_open=(2,)) + place_row(m, 11, 27, left1b, doors_open=(2, 4))
     m.paste(G.calade(2 * T, 8 * T, rng), 9 * T, 19 * T)
     m.shade(9 * T, 19 * T, 10, 8 * T, 70, 3)
-    m.zone('La ruelle', 9 * T, 19 * T, 2 * T, 8 * T)
+    m.zone('Passage du Bourg-Neuf', 9 * T, 19 * T, 2 * T, 8 * T)
     m.spot('ruelle', 10, 23)
     # the clock tower (x 24..28)
     ct = clock_tower(rng)
@@ -337,7 +348,7 @@ def build():
     m.prop_t('chalkboard', 51.0, 40.9)
     # the line 86 stop
     ab = abribus()
-    defprop('abribus', ab, anchor=(ab.width // 2, ab.height - 2), foot=(-60, -22, 60, 0))
+    defprop('abribus', ab, anchor=(ab.width // 2, ab.height - 2), foot=(-60, -30, 60, -24))
     m.prop('abribus', 26 * T, 47.9 * T)
     bp = bus_pole('86')
     defprop('bus_pole', bp, anchor=(13, bp.height - 1), foot=(-3, -3, 3, 1))
@@ -352,7 +363,7 @@ def build():
 
     row3a = [
         H_(8, floors=2, color='stone', shutters='grey', seed=51, fit=288, closed=0.9,
-           shop={'name': 'CINÉMA', 'sign': (40, 30, 60), 'ink': (255, 210, 80), 'size': 15, 'awning': None, 'door': 'open_wide', 'goods': goods_posters, 'frame': (40, 30, 50)}),
+           shop={'name': 'Cineplanet', 'sign': (40, 30, 60), 'ink': (255, 210, 80), 'size': 15, 'awning': None, 'door': 'open_wide', 'goods': goods_posters, 'frame': (40, 30, 50)}),
         H_(2, floors=2, color='ochre', shutters='green', seed=52, fit=280),
         H_(7, floors=2, color='cream', shutters='green', seed=53, fit=288, closed=0.7,
            shop={'name': 'Weldom', 'sign': (40, 150, 70), 'size': 15, 'awning': None, 'door': 'open_wide', 'goods': goods_tools, 'frame': (50, 60, 50)}),
@@ -447,17 +458,22 @@ def build():
     m.prop_t('pot_olive', 6.6, 66.5) if False else None
     for x in range(1, 7):
         m.prop_t('bushE_1', x + 0.5, 60.6)
-    # the hospital (east)
-    hosp = House(12, floors=2, color='white', shutters='grey', seed=81, fit=230, closed=0.0, windows='grey',
-                 shop={'name': 'Centre Hospitalier', 'sign': (40, 90, 170), 'size': 12, 'awning': None, 'door': 'open_wide', 'frame': (70, 80, 96)})
-    hosp.roof_color = (150, 150, 156)
-    dh = place_row(m, 43, 69, [hosp], doors_open=())
+    # the lycée Viala Lacoste, right in front of the Hôpital stop
+    lyc = House(12, floors=2, color='cream', shutters='blue', seed=81, fit=236, closed=0.1, windows='white', balcony_floor=0,
+                shop={'name': 'Lycée Viala Lacoste', 'sign': (40, 60, 110), 'size': 12, 'awning': None, 'door': 'open_wide', 'frame': (70, 74, 90)})
+    dh = place_row(m, 43, 69, [lyc], doors_open=())
+    m.prop('flag_fr', 45 * T, 64.2 * T, solid=False)
+    m.prop('flag_fr', 53 * T, 64.2 * T, solid=False)
+    m.spot('lycee', dh[0][0] / T, 69.6)
     m.paste(G.asphalt(13 * T, 5 * T, rng), 43 * T, 69 * T)
     m.paste(G.kerb_h(13 * T, rng), 43 * T, 69 * T)
     ab2 = abribus()
     m.prop('abribus', 47 * T, 72.6 * T)
     m.prop('bus_pole', 44.6 * T, 72.3 * T)
     m.spot('hopital', 50.0, 72.5)
+    m.spot('abri_clem', 46.6, 72.8)
+    m.spot('abri_sam', 47.6, 72.8)
+    m.spot('rue_hopital', 52.0, 70.4)
     m.zone('Arrêt Hôpital', 43 * T, 66 * T, 13 * T, 8 * T)
     m.prop('car_grey_l', 52.5 * T, 71.2 * T)
 

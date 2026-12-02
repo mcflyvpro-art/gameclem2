@@ -7,6 +7,7 @@ export interface SaveData {
   items: string[];
   roses: string[];
   souvenirs: string[];
+  doudous: string[];
   secrets: string[];
   darons: string[];
   achievements: string[];
@@ -24,6 +25,7 @@ const fresh = (): SaveData => ({
   items: [],
   roses: [],
   souvenirs: [],
+  doudous: [],
   secrets: [],
   darons: [],
   achievements: [],
@@ -71,14 +73,14 @@ export const save = {
     save.persist();
   },
   /** Add `id` to a list; returns true when it is new. */
-  add(list: 'items' | 'roses' | 'souvenirs' | 'secrets' | 'darons' | 'achievements', id: string) {
+  add(list: 'items' | 'roses' | 'souvenirs' | 'secrets' | 'darons' | 'achievements' | 'doudous', id: string) {
     const arr = save.data[list];
     if (arr.includes(id)) return false;
     arr.push(id);
     save.persist();
     return true;
   },
-  has(list: 'items' | 'roses' | 'souvenirs' | 'secrets' | 'darons' | 'achievements', id: string) {
+  has(list: 'items' | 'roses' | 'souvenirs' | 'secrets' | 'darons' | 'achievements' | 'doudous', id: string) {
     return save.data[list].includes(id);
   },
   reset() {

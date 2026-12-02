@@ -47,6 +47,8 @@ R = {
     'mustard': ['#2a2010', '#5a4418', '#8f6c22', '#c49a34', '#e3be5a', '#f5dc94'],
     'charcoal': ['#121214', '#1e1e24', '#2c2c34', '#3c3c46', '#50505c', '#686874'],
     'lilac': ['#22182c', '#3e2c52', '#62487e', '#8a6ca8', '#b39ccb', '#dacdea'],
+    'blonde_mom': ['#33261a', '#634a2c', '#9c7c48', '#c9a96c', '#e4cd94', '#f6e7bf'],
+    'salt_pepper': ['#1e1c1e', '#3c393c', '#615c5e', '#8a8486', '#aea9aa', '#d2cece'],
     'eyes_brown': ['#232017', '#544c2e', '#7e4e20'],
     'eyes_sea': ['#1f3a3f', '#3f8a8f', '#6fd0c8'],
     'eyes_grey': ramp('eye/eye_ulpc.json', 'gray'),
@@ -75,7 +77,19 @@ def recolor(im, base, target):
 
 def layer(path, anim, kind, target):
     f = os.path.join(LPC, 'spritesheets', path, anim + '.png')
-    im = Image.open(f).convert('RGBA')
+    if not os.path.exists(f):
+        alt = os.path.join(LPC, 'spritesheets', path, 'walk.png')
+        im = Image.open(alt).convert('RGBA')
+        if anim == 'idle':
+            # some layers have no idle sheet: use the standing frame of the walk cycle
+            idle = Image.new('RGBA', (128, 256))
+            for r in range(4):
+                fr = im.crop((0, r * 64, 64, r * 64 + 64))
+                idle.alpha_composite(fr, (0, r * 64))
+                idle.alpha_composite(fr, (64, r * 64))
+            im = idle
+    else:
+        im = Image.open(f).convert('RGBA')
     return recolor(im, BASE[kind], R[target]) if target else im
 
 def build(name, body, parts):
@@ -91,17 +105,23 @@ def build(name, body, parts):
     sheet.save(os.path.join(OUT, name + '.png'))
     print('built', name)
 
-def person(body, skin, hair_style, hair, eyes, top, top_color, pants, shoes):
-    return [
+def person(body, skin, hair_style, hair, eyes, top, top_color, pants, shoes, legs='pants', extra=()):
+    """top: 'longsleeve' | 'shortsleeve' | 'sleeveless2_scoop'...; legs: 'pants' | 'shorts' | 'formal' | 'leggings' | 'skirt'."""
+    top_path = f'torso/clothes/{top}/{top}/{{body}}' if top in ('longsleeve', 'shortsleeve') else f'torso/clothes/sleeveless/{top}/{{body}}'
+    legs_path = {'pants': 'legs/pants/{legs}', 'shorts': 'legs/shorts/shorts/{legs}', 'formal': 'legs/formal/{legs}',
+                 'leggings': 'legs/leggings/{legs}', 'skirt': 'legs/skirts/plain/{legs}'}[legs]
+    split = os.path.isdir(os.path.join(LPC, 'spritesheets', 'hair', hair_style, 'adult', 'fg'))
+    hair_layers = [(f'hair/{hair_style}/adult/fg', 'hair', hair)] if split else [(f'hair/{hair_style}/adult', 'hair', hair)]
+    back = [(f'hair/{hair_style}/adult/bg', 'hair', hair)] if split else []
+    return back + [
         ('body/bodies/{body}', 'body', skin),
         ('feet/shoes/basic/{legs}', 'cloth', shoes),
-        ('legs/pants/{legs}', 'cloth', pants),
-        (f'torso/clothes/{top}/{top}/{{body}}', 'cloth', top_color),
+        (legs_path, 'cloth', pants),
+        (top_path, 'cloth', top_color),
         ('head/heads/human/{body}', 'body', skin),
         ('eyes/human/adult/default', 'eye', eyes),
         ('eyes/eyebrows/thin/adult', 'hair', hair),
-        (f'hair/{hair_style}/adult', 'hair', hair),
-    ]
+    ] + list(extra) + hair_layers
 
 CAST = {
     'clem': ('female', person('female', 'skin', 'long', 'blonde_clem', 'eyes_brown', 'longsleeve', 'pink_sweater', 'jeans', 'sneaker')),
@@ -115,8 +135,31 @@ CAST = {
     'daron': ('male', person('male', 'skin', 'balding', 'grey_hair', 'eyes_grey', 'shortsleeve', 'sage', 'linen', 'leather')),
     'walker1': ('female', person('female', 'skin', 'bob', 'ginger_hair', 'eyes_sea', 'shortsleeve', 'mustard', 'jeans', 'sneaker')),
     'walker2': ('male', person('male', 'skin_tan', 'messy1', 'black_hair', 'eyes_brown', 'shortsleeve', 'sage', 'charcoal', 'sneaker')),
+    # Clem's family
+    'virginie': ('female', person('female', 'skin', 'long_straight', 'blonde_mom', 'eyes_brown', 'longsleeve', 'sage', 'jeans', 'sneaker')),
+    'seb': ('male', person('male', 'skin', 'plain', 'salt_pepper', 'eyes_grey', 'longsleeve', 'white', 'charcoal', 'leather', 'pants',
+                         extra=[('facial/glasses/nerd/adult', None, None)])),
+    'oscar': ('male', person('male', 'skin', 'messy2', 'brown_hair', 'eyes_brown', 'shortsleeve', 'charcoal', 'jeans', 'sneaker')),
+    'jeanne': ('female', person('female', 'skin', 'high_ponytail', 'blonde_clem', 'eyes_brown', 'shortsleeve', 'lilac', 'jeans', 'sneaker', 'leggings')),
+    # Sam's parents
+    'maman': ('female', person('female', 'skin', 'bob_side_part', 'brown_hair', 'eyes_sea', 'longsleeve', 'mustard', 'jeans', 'sneaker')),
+    'papa': ('male', person('male', 'skin', 'buzzcut', 'salt_pepper', 'eyes_sea', 'shortsleeve', 'navy', 'linen', 'leather',
+                          extra=[('beards/beard/trimmed', 'hair', 'salt_pepper')])),
+    # school, boarding school, bus
+    'surveillant': ('male', person('male', 'skin_tan', 'high_and_tight', 'black_hair', 'eyes_brown', 'longsleeve', 'charcoal', 'charcoal', 'leather')),
+    'eleve1': ('female', person('female', 'skin', 'pigtails', 'brown_hair', 'eyes_brown', 'shortsleeve', 'sage', 'jeans', 'sneaker')),
+    'eleve2': ('male', person('male', 'skin', 'bedhead', 'ginger_hair', 'eyes_sea', 'shortsleeve', 'mustard', 'jeans', 'sneaker')),
+    'eleve3': ('male', person('male', 'skin_tan', 'curly_short', 'black_hair', 'eyes_brown', 'longsleeve', 'lilac', 'charcoal', 'sneaker')),
+    'eleve4': ('female', person('female', 'skin', 'ponytail', 'ginger_hair', 'eyes_grey', 'longsleeve', 'navy', 'jeans', 'sneaker')),
+    'controleur': ('male', person('male', 'skin', 'balding', 'grey_hair', 'eyes_grey', 'shortsleeve', 'navy', 'charcoal', 'leather',
+                                extra=[('beards/mustache/handlebar', 'hair', 'grey_hair')])),
+    # summer outfits
+    'clem_ete': ('female', person('female', 'skin', 'long', 'blonde_clem', 'eyes_brown', 'sleeveless2_scoop', 'white', 'jeans', 'sneaker', 'shorts')),
+    'sam_ete': ('male', person('male', 'skin', 'parted', 'blond_sam', 'eyes_sea', 'shortsleeve', 'white', 'sage', 'sneaker', 'shorts')),
 }
 
 if __name__ == '__main__':
+    only = sys.argv[2:]
     for name, (body, parts) in CAST.items():
-        build(name, body, parts)
+        if not only or name in only:
+            build(name, body, parts)

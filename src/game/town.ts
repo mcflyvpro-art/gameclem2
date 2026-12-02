@@ -7,6 +7,7 @@ import { sound } from '../engine/audio';
 import { save } from '../engine/save';
 import { choose, pixelSpeaker, toast } from '../engine/ui';
 import { openLine86 } from './bus86';
+import { achieve } from './common';
 import type { World } from './world';
 
 pixelSpeaker('musicien', 'Le musicien', 'sprites/walker1.png');
@@ -14,13 +15,7 @@ pixelSpeaker('papy', 'Le papy de la pétanque', 'sprites/daron.png');
 pixelSpeaker('vendeuse', 'La vendeuse', 'sprites/p_girl.png');
 pixelSpeaker('barista', 'Le barista', 'sprites/p_tee.png');
 
-/** Gives an achievement once (with a toast). */
-export function achieve(name: string) {
-  if (save.add('achievements', name)) {
-    sound.sfx('success');
-    toast(name, 'star', 'Succès débloqué');
-  }
-}
+export { achieve };
 
 const PROPHECIES = [
   'Deux âmes se croiseront devant un Monoprix. L\'une sera en retard.',

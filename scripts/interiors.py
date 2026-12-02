@@ -429,7 +429,7 @@ def columbus(rng):
 
 def cinema(rng):
     floor = lambda m: carpet(m, 3)
-    m = room('cinema', 'Cinéma', 14, 11, floor, lambda w, h: wood_panels(w, h, (90, 30, 40)), rng, door_x=6, trim_color=(50, 20, 30))
+    m = room('cinema', 'Cineplanet', 14, 11, floor, lambda w, h: wood_panels(w, h, (90, 30, 40)), rng, door_x=6, trim_color=(50, 20, 30))
     for k, c in enumerate([(200, 60, 70), (60, 90, 170), (230, 170, 50), (40, 140, 120)]):
         wall_poster(m, (1.2 + k * 3.2) * T, 20, 34, 52, c)
     m.paste(sign_board('SALLE 1', 80, (30, 20, 30), (255, 210, 80), 12), 10 * T, 70)

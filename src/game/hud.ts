@@ -13,6 +13,8 @@ export class Hud {
   private placeTag = h('div', 'place-tag');
   private placeTimer = 0;
   private onAction: (() => void) | null = null;
+  /** A quick tap on the screen (not a joystick drag), in client coordinates. */
+  onTap: ((x: number, y: number) => void) | null = null;
   private phone = h('button', 'hud-b hud-phone', '<svg viewBox="0 0 24 24"><rect x="6.5" y="2.5" width="11" height="19" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M10.5 18.5h3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>');
   private onPhone: (() => void) | null = null;
   book = h('button', 'hud-b hud-book', '<svg viewBox="0 0 24 24"><path d="M4 5.5C4 4.7 4.7 4 5.5 4H11v16H5.5A1.5 1.5 0 0 1 4 18.5zM20 5.5c0-.8-.7-1.5-1.5-1.5H13v16h5.5c.8 0 1.5-.7 1.5-1.5z" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>');
@@ -25,7 +27,7 @@ export class Hud {
     this.placeTag.hidden = true;
     this.el.append(this.zone, this.base, this.obj, this.placeTag, this.phone, this.book, this.action);
     let id: number | null = null;
-    let ox = 0, oy = 0;
+    let ox = 0, oy = 0, t0 = 0, moved = 0;
     const R = 46;
     const knob = this.base.firstElementChild as HTMLElement;
     this.zone.addEventListener('pointerdown', (e) => {
@@ -33,6 +35,8 @@ export class Hud {
       id = e.pointerId;
       ox = e.clientX;
       oy = e.clientY;
+      t0 = performance.now();
+      moved = 0;
       const r = this.el.getBoundingClientRect();
       this.base.style.left = ox - r.left + 'px';
       this.base.style.top = oy - r.top + 'px';
@@ -44,6 +48,7 @@ export class Hud {
       if (e.pointerId !== id) return;
       let dx = e.clientX - ox, dy = e.clientY - oy;
       const d = Math.hypot(dx, dy);
+      moved = Math.max(moved, d);
       if (d > R) {
         dx = (dx / d) * R;
         dy = (dy / d) * R;
@@ -56,6 +61,7 @@ export class Hud {
     const end = (e: PointerEvent) => {
       if (e.pointerId !== id) return;
       id = null;
+      if (moved < 10 && performance.now() - t0 < 300) this.onTap?.(ox, oy);
       this.joy.x = this.joy.y = 0;
       this.base.hidden = true;
     };
