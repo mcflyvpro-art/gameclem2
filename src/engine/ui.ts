@@ -1,18 +1,23 @@
 /** Dialogues, choices, notifications, zone banners, full-screen narration. */
-import { CLEM, SAM, portrait, Look, Mood } from '../art/people';
+import { portrait, Look, Mood } from '../art/people';
 import { sound } from './audio';
 import { stage } from './stage';
 import { h, esc, wait } from './util';
 
 export type Line = [who: string, text: string, mood?: Mood];
 
-const SPEAKERS: Record<string, { name: string; look?: Look }> = {
-  clem: { name: 'Clem', look: CLEM },
-  sam: { name: 'Sam', look: SAM },
+const SPEAKERS: Record<string, { name: string; look?: Look; sheet?: string }> = {
+  clem: { name: 'Clem', sheet: 'sprites/clem.png' },
+  sam: { name: 'Sam', sheet: 'sprites/sam.png' },
 };
 
 export function speaker(id: string, name: string, look?: Look) {
   SPEAKERS[id] = { name, look };
+}
+
+/** A speaker drawn from a pixel sprite sheet (the portrait is the head of the idle frame). */
+export function pixelSpeaker(id: string, name: string, sheet: string) {
+  SPEAKERS[id] = { name, sheet };
 }
 
 /** Lines of dialogue. 'off' is Sam's voice-over, talking to her. */
@@ -44,8 +49,8 @@ export function say(lines: Line[]) {
       const [who, line, mood] = lines[i];
       const sp = SPEAKERS[who];
       box.className = 'dlg ' + (who === 'off' ? 'off' : 'talk') + ' who-' + who;
-      pt.innerHTML = sp?.look ? portrait(sp.look, mood || 'happy') : '';
-      pt.hidden = !sp?.look;
+      pt.innerHTML = sp?.sheet ? `<div class="ppt" style="background-image:url('${sp.sheet}')"></div>` : sp?.look ? portrait(sp.look, mood || 'happy') : '';
+      pt.hidden = !sp?.look && !sp?.sheet;
       name.textContent = who === 'off' ? '' : sp?.name || who;
       name.hidden = who === 'off';
       full = line;

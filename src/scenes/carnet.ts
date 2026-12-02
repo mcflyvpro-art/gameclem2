@@ -39,7 +39,7 @@ export function openCarnet() {
       body = `<div class="set-row"><span>Son</span><button class="big-b ${d.sound ? '' : 'ghost'} set-sound">${d.sound ? 'Activé' : 'Coupé'}</button></div>
 <div class="set-row"><span>Mode économie<small class="set-sub">Moins d'effets, pour un téléphone qui chauffe</small></span><button class="big-b ${eco ? '' : 'ghost'} set-eco">${eco ? 'Activé' : 'Désactivé'}</button></div>
 <div class="set-row"><span>Recommencer depuis le début</span><button class="big-b ghost set-reset">Effacer</button></div>
-<p class="carnet-soon">Comme un phare · version de test 0.2 · ta progression est enregistrée sur ce téléphone.</p>`;
+<p class="carnet-soon">Comme un phare · version de test 0.3 · pixel art · ta progression est enregistrée sur ce téléphone.</p>`;
     }
     book.innerHTML = `<div class="carnet-head"><b>Le carnet</b><button class="carnet-x" aria-label="Fermer">×</button></div>
 <div class="carnet-tabs">${tabs.map((t, i) => `<button class="${i === tab ? 'on' : ''}" data-t="${i}">${t}</button>`).join('')}</div>

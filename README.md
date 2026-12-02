@@ -13,12 +13,21 @@ npm run build:artifact   # une seule page HTML, pour l'aperçu privé sur claude
 
 `#reset` à la fin de l'URL efface la progression.
 
+## Graphismes
+
+Le monde est en pixel art (packs libres LPC, voir `CREDITS.md`). Les sources sont dans `art-src/`, et trois scripts fabriquent les images du jeu :
+
+```bash
+python3 scripts/chars.py <chemin du générateur LPC>   # personnages -> public/sprites
+python3 scripts/map_salon.py                          # carte de Salon -> public/maps/salon
+python3 scripts/items.py                              # objets de Weldom -> public/sprites/items.png
+```
+
 ## Organisation
 
-- `src/engine/` : le moteur (lieux explorables, personnages animés, dialogues, sons, sauvegarde, météo).
-- `src/art/` : les personnages kawaii et le kit de décors en aquarelle.
-- `src/content/` : le contenu, lieu par lieu (textes, quêtes, secrets). C'est ici qu'on ajoute les souvenirs.
-- `src/scenes/` : écran titre, question secrète, prologue, carte, carnet.
-- `src/minigames/` : les mini-jeux.
+- `src/game/` : le monde en pixel art (Phaser) et les chapitres (`chapter1.ts`…).
+- `src/engine/` : dialogues, sons, sauvegarde, écrans.
+- `src/scenes/` : écran titre, question secrète, prologue, carnet.
+- `src/minigames/` : les mini-jeux (premier message, faux bisou, Weldom, coucher de soleil).
 
 Le document de conception (histoire, chapitres, mini-jeux) est tenu à part, dans un doc Claude.

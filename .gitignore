@@ -4,3 +4,4 @@ dist-artifact
 *.png
 !public/**/*.png
 dist-bake
+!art-src/**/*.png
