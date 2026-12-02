@@ -5,3 +5,4 @@ dist-artifact
 !public/**/*.png
 dist-bake
 !art-src/**/*.png
+__pycache__/

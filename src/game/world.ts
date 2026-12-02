@@ -1,6 +1,8 @@
 /**
- * The playable world: a pixel-art map, Clem moved with the joystick, Sam following her steps,
- * passers-by, things to use, and an objective marker that always shows where to go.
+ * The playable world. Several maps (the town, the shops...) share one Phaser scene:
+ * a baked ground image, props sorted by their base line so Clem walks behind or in front of them,
+ * a collision grid of 8 px cells, doors that lead from one map to another with a fade,
+ * Sam following her steps, passers-by, pigeons, cars, and an objective marker that finds its way through doors.
  */
 import Phaser from 'phaser';
 import { Hud } from './hud';
@@ -12,20 +14,36 @@ import { h } from '../engine/util';
 export type Dir = 'up' | 'left' | 'down' | 'right';
 const ROW: Record<Dir, number> = { up: 0, left: 1, down: 2, right: 3 };
 export const SHEETS = ['clem', 'sam', 'p_curly', 'p_brown', 'p_tee', 'p_dark', 'p_girl', 'daron', 'walker1', 'walker2'];
+export const MAPS = ['salon', 'monoprix', 'columbus', 'cinema', 'weldom', 'boulangerie', 'sushi'];
 const T = 32;
-const SPEED = 92;
+const SPEED = 96;
+const OVER = 1_000_000;
 
+type Rect = [number, number, number, number];
+interface Warp { id: string; rect: Rect; to: string; spawn: string; dir: Dir; label?: string | null }
 interface MapData {
-  tile: number;
+  key: string;
+  name: string;
   w: number;
   h: number;
-  solid: string[];
+  cell: number;
+  solid: string;
+  props: [string, number, number, number, number, number][];
   spots: Record<string, [number, number]>;
-  doors: Record<string, [number, number, number, number]>;
+  warps: Warp[];
+  zones: { name: string; rect: Rect }[];
+  music?: string;
+  interior?: boolean;
 }
+interface MapState { data: MapData; grid: Uint8Array; cw: number; ch: number }
+
+/** A place: a spot name ('monoprix', or 'salon:monoprix' for another map) or tile coordinates. */
+export type Where = string | [number, number];
+interface Pos { map: string; x: number; y: number }
 
 export interface Use {
   id: string;
+  map: string;
   x: number;
   y: number;
   r: number;
@@ -35,19 +53,24 @@ export interface Use {
 
 interface Npc {
   id: string;
-  spr: Phaser.GameObjects.Sprite;
+  map: string;
   key: string;
+  x: number;
+  y: number;
   dir: Dir;
   path?: [number, number][];
   pi: number;
   pause: number;
   busy: boolean;
+  spr: Phaser.GameObjects.Sprite | null;
 }
 
-export type Where = string | [number, number];
+interface Car { spr: Phaser.GameObjects.Image; vx: number; lane: number; w: number; stop: number }
+interface Bird { spr: Phaser.GameObjects.Sprite; hx: number; hy: number; state: 'idle' | 'fly' | 'gone'; t: number; vx: number; vy: number }
 
 export class World extends Phaser.Scene {
-  map!: MapData;
+  maps = new Map<string, MapState>();
+  cur!: MapState;
   player!: Phaser.GameObjects.Sprite;
   dir: Dir = 'up';
   follower: Phaser.GameObjects.Sprite | null = null;
@@ -55,67 +78,172 @@ export class World extends Phaser.Scene {
   private trail: { x: number; y: number }[] = [];
   private npcs = new Map<string, Npc>();
   private uses = new Map<string, Use>();
+  private doors = new Map<string, () => Promise<boolean | void> | boolean | void>();
+  private enterHooks: { map: string; fn: () => void }[] = [];
   private current: Use | null = null;
   private locked = 0;
-  private target: { x: number; y: number } | null = null;
+  private transit = false;
+  private target: Pos | null = null;
   private marker!: Phaser.GameObjects.Graphics;
   private keys?: Phaser.Types.Input.Keyboard.CursorKeys;
   private space?: Phaser.Input.Keyboard.Key;
-  private reachers: { x: number; y: number; r: number; done: () => void }[] = [];
+  private reachers: { map: string; x: number; y: number; r: number; done: () => void }[] = [];
+  private layer: Phaser.GameObjects.GameObject[] = [];
+  private anims2: { spr: Phaser.GameObjects.Image; frames: string[]; i: number }[] = [];
+  private cars: Car[] = [];
+  private birds: Bird[] = [];
+  private zoneName = '';
+  private animT = 0;
+  private cullT = 0;
   private t = 0;
   chapter = '';
   private onReady!: () => void;
   ready = new Promise<void>((r) => (this.onReady = r));
 
-  constructor(public hud: Hud, public mapKey: string) {
+  constructor(public hud: Hud, public startMap: string) {
     super('world');
   }
 
   preload() {
-    const base = `maps/${this.mapKey}/`;
-    this.load.image('ground', base + 'ground.png');
-    this.load.image('over', base + 'over.png');
-    this.load.json('map', base + 'map.json');
+    this.load.atlas('props', 'maps/props.png', 'maps/props.json');
+    for (const k of MAPS) {
+      this.load.image('g:' + k, `maps/${k}/ground.png`);
+      this.load.json('m:' + k, `maps/${k}/map.json`);
+    }
     for (const s of SHEETS) this.load.spritesheet(s, `sprites/${s}.png`, { frameWidth: 64, frameHeight: 64 });
   }
 
   create() {
-    this.map = this.cache.json.get('map');
-    this.add.image(0, 0, 'ground').setOrigin(0).setDepth(-10);
-    this.add.image(0, 0, 'over').setOrigin(0).setDepth(100000);
+    for (const k of MAPS) {
+      const data = this.cache.json.get('m:' + k) as MapData;
+      const cw = (data.w * T) / data.cell, ch = (data.h * T) / data.cell;
+      const bits = Uint8Array.from(atob(data.solid), (c) => c.charCodeAt(0));
+      const grid = new Uint8Array(cw * ch);
+      for (let i = 0; i < grid.length; i++) grid[i] = (bits[i >> 3] >> (i & 7)) & 1;
+      this.maps.set(k, { data, grid, cw, ch });
+    }
     for (const s of SHEETS)
       for (const d of Object.keys(ROW) as Dir[]) {
         const r = ROW[d];
         this.anims.create({ key: `${s}-walk-${d}`, frames: this.anims.generateFrameNumbers(s, { start: r * 9 + 1, end: r * 9 + 8 }), frameRate: 11, repeat: -1 });
         this.anims.create({ key: `${s}-idle-${d}`, frames: this.anims.generateFrameNumbers(s, { frames: [(4 + r) * 9, (4 + r) * 9 + 1] }), frameRate: 1.5, repeat: -1 });
       }
-    this.marker = this.add.graphics().setDepth(100001);
-    this.cameras.main.setBounds(0, 0, this.map.w * T, this.map.h * T);
+    this.makeCritterTextures();
+    this.marker = this.add.graphics().setDepth(OVER * 3);
     this.cameras.main.setRoundPixels(true);
     this.keys = this.input.keyboard?.createCursorKeys();
     this.space = this.input.keyboard?.addKey('SPACE');
+    this.player = this.add.sprite(0, 0, 'clem').setOrigin(0.5, 0.94);
+    this.cameras.main.startFollow(this.player, true, 0.14, 0.14, 0, 16);
+    this.buildMap(this.startMap);
     this.onReady();
   }
 
-  // ------------------------------------------------------------ helpers
+  // ------------------------------------------------------------ maps
+
+  private buildMap(key: string) {
+    for (const o of this.layer) o.destroy();
+    this.layer = [];
+    this.anims2 = [];
+    this.cars = [];
+    this.birds = [];
+    for (const n of this.npcs.values()) {
+      n.spr?.destroy();
+      n.spr = null;
+    }
+    const st = this.maps.get(key)!;
+    this.cur = st;
+    const d = st.data;
+    this.layer.push(this.add.image(0, 0, 'g:' + key).setOrigin(0).setDepth(-OVER));
+    const tex = this.textures.get('props');
+    for (const [frame, x, y, over, depth, flip] of d.props) {
+      if (frame.endsWith('#1') || frame.endsWith('#2')) continue;
+      const img = this.add.image(x, y, 'props', frame).setDepth(over ? OVER + y : y + depth);
+      if (flip) img.setFlipX(true);
+      this.layer.push(img);
+      if (frame.endsWith('#0')) {
+        const base = frame.slice(0, -1);
+        const frames = [0, 1, 2, 3].map((i) => base + i).filter((f) => tex.has(f));
+        this.anims2.push({ spr: img, frames, i: 0 });
+      }
+    }
+    for (const n of this.npcs.values()) if (n.map === key) this.showNpc(n);
+    const zoom = this.cameras.main.zoom || 1;
+    const vw = this.scale.width / zoom, vh = this.scale.height / zoom;
+    const mw = d.w * T, mh = d.h * T;
+    this.cameras.main.setBounds(Math.min(0, (mw - vw) / 2), Math.min(0, (mh - vh) / 2), Math.max(mw, vw), Math.max(mh, vh));
+    this.cameras.main.setBackgroundColor(d.interior ? '#0e0a10' : '#1b1420');
+    if (key === 'salon') this.townLife();
+    this.zoneName = '';
+  }
+
+  /** Moves to another map (through a door) with a fade. */
+  async goto(key: string, spawn: Where, dir: Dir = 'down') {
+    this.transit = true;
+    this.lock();
+    const cam = this.cameras.main;
+    await new Promise<void>((r) => {
+      cam.fadeOut(170, 14, 10, 16);
+      cam.once('camerafadeoutcomplete', () => r());
+    });
+    if (key !== this.cur.data.key) this.buildMap(key);
+    this.placePlayer(spawn, dir);
+    cam.fadeIn(200, 14, 10, 16);
+    this.hud.place(this.cur.data.name);
+    this.unlock();
+    this.transit = false;
+    for (const hk of this.enterHooks) if (hk.map === key) hk.fn();
+  }
+
+  /** Runs fn every time Clem enters the map (and now if she is already there). */
+  onEnter(map: string, fn: () => void) {
+    this.enterHooks.push({ map, fn });
+  }
+
+  /** Intercepts a door: fn decides what happens (return true to let Clem through). */
+  door(id: string, fn: (() => Promise<boolean | void> | boolean | void) | null) {
+    if (fn) this.doors.set(id, fn);
+    else this.doors.delete(id);
+  }
+
+  // ------------------------------------------------------------ positions
+
+  where(w: Where, map?: string): Pos {
+    if (Array.isArray(w)) return { map: map || this.cur.data.key, x: w[0] * T, y: w[1] * T };
+    let m = map || this.cur.data.key, s = w;
+    if (w.includes(':')) [m, s] = w.split(':');
+    let sp = this.maps.get(m)?.data.spots[s];
+    if (!sp)
+      for (const [k, st] of this.maps)
+        if (st.data.spots[s]) {
+          m = k;
+          sp = st.data.spots[s];
+          break;
+        }
+    if (!sp) throw new Error('unknown spot ' + w);
+    return { map: m, x: sp[0] * T, y: sp[1] * T };
+  }
 
   pt(w: Where): [number, number] {
-    const s = typeof w === 'string' ? this.map.spots[w] : w;
-    return [s[0] * T, s[1] * T];
+    const p = this.where(w);
+    return [p.x, p.y];
   }
 
-  private solidAt(x: number, y: number) {
-    const tx = Math.floor(x / T), ty = Math.floor(y / T);
-    if (tx < 0 || ty < 0 || tx >= this.map.w || ty >= this.map.h) return true;
-    return this.map.solid[ty][tx] === '1';
+  private solidAt(x: number, y: number, st = this.cur) {
+    const c = st.data.cell;
+    const cx = Math.floor(x / c), cy = Math.floor(y / c);
+    if (cx < 0 || cy < 0 || cx >= st.cw || cy >= st.ch) return true;
+    return st.grid[cy * st.cw + cx] === 1;
   }
 
-  private blocked(x: number, y: number) {
-    if (this.solidAt(x - 7, y - 6) || this.solidAt(x + 7, y - 6) || this.solidAt(x - 7, y) || this.solidAt(x + 7, y)) return true;
+  private blocked(x: number, y: number, who: Phaser.GameObjects.Sprite = this.player) {
+    if (this.solidAt(x - 6, y - 5) || this.solidAt(x + 6, y - 5) || this.solidAt(x - 6, y) || this.solidAt(x + 6, y) || this.solidAt(x, y - 5)) return true;
     for (const n of this.npcs.values()) {
-      const d = Math.hypot(n.spr.x - x, n.spr.y - y), d0 = Math.hypot(n.spr.x - this.player.x, n.spr.y - this.player.y);
-      if (d < 14 && d < d0) return true;
+      if (!n.spr || n.spr === who) continue;
+      const d = Math.hypot(n.spr.x - x, n.spr.y - y), d0 = Math.hypot(n.spr.x - who.x, n.spr.y - who.y);
+      if (d < 13 && d < d0) return true;
     }
+    for (const c of this.cars) if (x > c.spr.x - c.w / 2 && x < c.spr.x + c.w / 2 && y > c.spr.y - 24 && y < c.spr.y + 4) return true;
     return false;
   }
 
@@ -130,41 +258,59 @@ export class World extends Phaser.Scene {
 
   // ------------------------------------------------------------ actors
 
-  spawnPlayer(at: Where, dir: Dir = 'up') {
-    const [x, y] = this.pt(at);
-    if (!this.player) {
-      this.player = this.add.sprite(x, y, 'clem').setOrigin(0.5, 0.94);
-      this.cameras.main.startFollow(this.player, true, 0.14, 0.14, 0, 16);
-    }
-    this.player.setPosition(x, y);
+  private placePlayer(at: Where, dir: Dir) {
+    const p = this.where(at);
+    if (p.map !== this.cur.data.key) this.buildMap(p.map);
+    this.player.setPosition(p.x, p.y);
     this.dir = dir;
     this.anim(this.player, 'clem', false, dir);
     this.trail = [];
+    if (this.follower) {
+      const side = { up: [22, 6], down: [-22, -6], left: [20, 4], right: [-20, 4] }[dir];
+      let fx = p.x + side[0], fy = p.y + side[1];
+      if (this.blocked(fx, fy, this.follower)) {
+        fx = p.x - side[0];
+        fy = p.y + side[1];
+      }
+      this.follower.setPosition(fx, fy);
+      this.anim(this.follower, this.followerKey, false, dir);
+      this.trail = [{ x: fx, y: fy }, { x: p.x, y: p.y }];
+    }
+    this.cameras.main.centerOn(p.x, p.y - 16);
   }
 
-  addNpc(o: { id: string; sheet: string; at: Where; dir?: Dir; path?: [number, number][] }) {
-    const [x, y] = this.pt(o.at);
-    const spr = this.add.sprite(x, y, o.sheet).setOrigin(0.5, 0.94).setDepth(y);
-    const n: Npc = { id: o.id, spr, key: o.sheet, dir: o.dir || 'down', path: o.path?.map((p) => [p[0] * T, p[1] * T]), pi: 0, pause: Math.random() * 3, busy: false };
-    this.anim(spr, o.sheet, false, n.dir);
+  spawnPlayer(at: Where, dir: Dir = 'up') {
+    this.placePlayer(at, dir);
+    this.hud.place(this.cur.data.name);
+  }
+
+  private showNpc(n: Npc) {
+    n.spr = this.add.sprite(n.x, n.y, n.key).setOrigin(0.5, 0.94).setDepth(n.y);
+    this.anim(n.spr, n.key, false, n.dir);
+  }
+
+  addNpc(o: { id: string; sheet: string; at: Where; dir?: Dir; path?: [number, number][]; map?: string }) {
+    const p = this.where(o.at, o.map);
+    const n: Npc = { id: o.id, map: p.map, key: o.sheet, x: p.x, y: p.y, dir: o.dir || 'down', path: o.path?.map((q) => [q[0] * T, q[1] * T]), pi: 0, pause: Math.random() * 3, busy: false, spr: null };
     this.npcs.set(o.id, n);
+    if (p.map === this.cur?.data.key) this.showNpc(n);
     return n;
   }
 
   npc(id: string) {
-    return this.npcs.get(id)?.spr;
+    return this.npcs.get(id)?.spr || undefined;
   }
 
   removeNpc(id: string) {
-    this.npcs.get(id)?.spr.destroy();
+    this.npcs.get(id)?.spr?.destroy();
     this.npcs.delete(id);
     this.uses.delete(id);
   }
 
-  /** An NPC becomes the follower (Sam, once found). */
+  /** An NPC becomes the follower (Sam, once found): he goes through doors with Clem. */
   makeFollower(id: string) {
     const n = this.npcs.get(id);
-    if (!n) return;
+    if (!n || !n.spr) return;
     this.npcs.delete(id);
     this.uses.delete(id);
     this.follower = n.spr;
@@ -208,24 +354,27 @@ export class World extends Phaser.Scene {
     );
   }
 
-  /** A little bubble above someone: '!' surprise, '♥' love, '?' puzzled, '…' silence. */
+  /** A little bubble above someone: '!' surprise, '♥' love, '?' puzzled, '…' silence, '♪' music. */
   emote(spr: Phaser.GameObjects.Sprite, mark: string) {
-    const c = this.add.container(spr.x, spr.y - 66).setDepth(100002);
+    const c = this.add.container(spr.x, spr.y - 66).setDepth(OVER * 2);
     const g = this.add.graphics();
-    g.fillStyle(0x2a1a33, 1).fillRoundedRect(-11, -12, 22, 20, 6);
-    g.fillStyle(0xffffff, 1).fillRoundedRect(-10, -11, 20, 18, 5);
-    g.fillTriangle(-3, 7, 3, 7, 0, 11);
-    const txt = this.add.text(0, -2, mark, { fontFamily: 'Pixelify Sans, monospace', fontSize: '14px', color: mark === '♥' ? '#e2557f' : '#2a1a33', fontStyle: 'bold' }).setOrigin(0.5);
+    g.fillStyle(0x2a1a33, 1).fillRect(-11, -12, 22, 20);
+    g.fillStyle(0xffffff, 1).fillRect(-10, -11, 20, 18);
+    g.fillStyle(0x2a1a33, 1).fillRect(-2, 8, 4, 2);
+    g.fillStyle(0xffffff, 1).fillRect(-1, 7, 2, 3);
+    const color = mark === '♥' ? '#e2557f' : '#2a1a33';
+    const txt = this.add.text(0, -2, mark, { fontFamily: 'Pixelify Sans, monospace', fontSize: '14px', color, fontStyle: 'bold' }).setOrigin(0.5);
     c.add([g, txt]);
     c.setScale(0.4);
-    this.tweens.add({ targets: c, scale: 1, duration: 180, ease: 'Back.Out' });
+    this.tweens.add({ targets: c, scale: 1, duration: 160, ease: 'Back.Out' });
     this.tweens.add({ targets: c, y: c.y - 6, alpha: 0, delay: 1100, duration: 400, onComplete: () => c.destroy() });
   }
 
   // ------------------------------------------------------------ script API
 
-  use(u: Omit<Use, 'r'> & { r?: number }) {
-    this.uses.set(u.id, { r: 40, ...u });
+  use(u: { id: string; x?: number; y?: number; at?: Where; r?: number; label: string; fn: () => Promise<void> | void; map?: string }) {
+    const p = u.at !== undefined ? this.where(u.at, u.map) : { map: u.map || this.cur.data.key, x: u.x!, y: u.y! };
+    this.uses.set(u.id, { id: u.id, map: p.map, x: p.x, y: p.y, r: u.r ?? 40, label: u.label, fn: u.fn });
   }
 
   unuse(id: string) {
@@ -236,15 +385,16 @@ export class World extends Phaser.Scene {
   talkTo(id: string, fn: () => Promise<void> | void, label = 'Parler') {
     const n = this.npcs.get(id);
     if (!n) return;
-    this.use({
+    this.uses.set(id, {
       id,
-      x: n.spr.x,
-      y: n.spr.y,
-      r: 48,
+      map: n.map,
+      x: n.x,
+      y: n.y,
+      r: 46,
       label,
       fn: async () => {
         n.busy = true;
-        this.faceEachOther(n.spr, n.key);
+        if (n.spr) this.faceEachOther(n.spr, n.key);
         await fn();
         n.busy = false;
       },
@@ -253,15 +403,12 @@ export class World extends Phaser.Scene {
 
   objective(text: string | null, target: Where | null = null) {
     this.hud.setObjective(text, this.chapter);
-    this.target = target ? (() => {
-      const [x, y] = this.pt(target);
-      return { x, y };
-    })() : null;
+    this.target = target ? this.where(target) : null;
   }
 
   reach(at: Where, r = 40) {
-    const [x, y] = this.pt(at);
-    return new Promise<void>((done) => this.reachers.push({ x, y, r, done }));
+    const p = this.where(at);
+    return new Promise<void>((done) => this.reachers.push({ map: p.map, x: p.x, y: p.y, r, done }));
   }
 
   lock() {
@@ -272,6 +419,10 @@ export class World extends Phaser.Scene {
   unlock() {
     this.locked = Math.max(0, this.locked - 1);
     if (!this.locked) this.hud.setLocked(false);
+  }
+
+  get mapKey() {
+    return this.cur.data.key;
   }
 
   async say(lines: Line[]) {
@@ -287,12 +438,146 @@ export class World extends Phaser.Scene {
     return new Promise<void>((r) => this.time.delayedCall(ms, r));
   }
 
+  // ------------------------------------------------------------ town life
+
+  private makeCritterTextures() {
+    const g = this.add.graphics();
+    const pigeon = (key: string, peck: boolean, wings: boolean) => {
+      g.clear();
+      g.fillStyle(0x3a3542, 0.35).fillRect(1, 9, 9, 2);
+      g.fillStyle(0x8d8f9c, 1).fillRect(2, 4, 7, 5);
+      g.fillStyle(0x6f7180, 1).fillRect(2, 7, 7, 2);
+      g.fillStyle(0x5d5f6c, 1).fillRect(0, 5, 2, 2);
+      const hx = peck ? 9 : 8, hy = peck ? 6 : 2;
+      g.fillStyle(0x7a7d8c, 1).fillRect(hx, hy, 3, 3);
+      g.fillStyle(0x6fae8a, 1).fillRect(hx, hy + 2, 2, 1);
+      g.fillStyle(0xd8a35a, 1).fillRect(hx + 3, hy + 1, 1, 1);
+      g.fillStyle(0x1c1a20, 1).fillRect(hx + 1, hy, 1, 1);
+      if (wings) {
+        g.fillStyle(0xa3a6b3, 1).fillRect(1, 0, 4, 4);
+        g.fillStyle(0xa3a6b3, 1).fillRect(6, 0, 3, 3);
+      }
+      g.fillStyle(0xd8735a, 1).fillRect(4, 9, 1, 1).fillRect(6, 9, 1, 1);
+      g.generateTexture(key, 13, 11);
+    };
+    pigeon('pigeon0', false, false);
+    pigeon('pigeon1', true, false);
+    pigeon('pigeon2', false, true);
+    g.destroy();
+  }
+
+  private townLife() {
+    // traffic on the Cours Carnot: westbound on the north lane, eastbound on the south lane
+    const lanes = [
+      { y: 43.75 * T, vx: -58, cars: ['car_blue_l', 'car_yellow_l', 'car_grey_l'] },
+      { y: 45.75 * T, vx: 62, cars: ['car_red', 'car_green', 'car_olive'] },
+    ];
+    lanes.forEach((ln, li) =>
+      ln.cars.forEach((name, k) => {
+        const x = ((k * 23 + li * 9) % 56) * T;
+        const spr = this.add.image(x, ln.y, 'props', name).setDepth(ln.y);
+        this.layer.push(spr);
+        this.cars.push({ spr, vx: ln.vx, lane: ln.y, w: spr.width - 10, stop: 0 });
+      }),
+    );
+    // pigeons on the squares
+    const flocks: [number, number, number][] = [[30, 31.4, 6], [46, 8.4, 5], [27, 46.9, 3], [20, 62.6, 4]];
+    for (const [fx, fy, n] of flocks)
+      for (let i = 0; i < n; i++) {
+        const hx = (fx + Math.random() * 3 - 1.5) * T, hy = (fy + Math.random() * 1.6 - 0.8) * T;
+        const spr = this.add.sprite(hx, hy, 'pigeon0').setOrigin(0.5, 1).setDepth(hy).setFlipX(Math.random() < 0.5);
+        this.layer.push(spr);
+        this.birds.push({ spr, hx, hy, state: 'idle', t: Math.random() * 3, vx: 0, vy: 0 });
+      }
+  }
+
+  private updateLife(dt: number) {
+    const px = this.player.x, py = this.player.y;
+    for (const c of this.cars) {
+      const ahead = c.vx > 0 ? 1 : -1;
+      const front = c.spr.x + (ahead * c.w) / 2;
+      let blockedBy = false;
+      for (const s of [this.player, this.follower]) {
+        if (!s) continue;
+        const dx = (s.x - front) * ahead;
+        if (dx > -10 && dx < 70 && Math.abs(s.y - c.lane) < 30) blockedBy = true;
+      }
+      for (const o of this.cars)
+        if (o !== c && o.lane === c.lane) {
+          const dx = (o.spr.x - c.spr.x) * ahead;
+          if (dx > 0 && dx < c.w / 2 + o.w / 2 + 30) blockedBy = true;
+        }
+      if (blockedBy) continue;
+      c.spr.x += c.vx * dt;
+      const W = this.cur.data.w * T;
+      if (c.vx > 0 && c.spr.x - c.w / 2 > W + 40) c.spr.x = -c.w / 2 - 40 - Math.random() * 300;
+      if (c.vx < 0 && c.spr.x + c.w / 2 < -40) c.spr.x = W + c.w / 2 + 40 + Math.random() * 300;
+    }
+    for (const b of this.birds) {
+      b.t -= dt;
+      if (b.state === 'idle') {
+        if (Math.hypot(px - b.spr.x, py - b.spr.y) < 46) {
+          b.state = 'fly';
+          b.vx = (b.spr.x - px >= 0 ? 1 : -1) * (60 + Math.random() * 40);
+          b.vy = -(70 + Math.random() * 40);
+          b.spr.setFlipX(b.vx < 0).setDepth(OVER + 1);
+          continue;
+        }
+        if (b.t <= 0) {
+          b.t = 0.4 + Math.random() * 1.6;
+          const r = Math.random();
+          if (r < 0.45) b.spr.setTexture(b.spr.texture.key === 'pigeon1' ? 'pigeon0' : 'pigeon1');
+          else if (r < 0.75) {
+            const nx = Phaser.Math.Clamp(b.spr.x + (Math.random() * 16 - 8), b.hx - 40, b.hx + 40);
+            b.spr.setFlipX(nx < b.spr.x);
+            b.spr.x = nx;
+            b.spr.setTexture('pigeon0');
+          }
+        }
+      } else if (b.state === 'fly') {
+        b.spr.x += b.vx * dt;
+        b.spr.y += b.vy * dt;
+        b.spr.setTexture(Math.floor(this.t * 12) % 2 ? 'pigeon2' : 'pigeon0');
+        if (b.spr.y < b.hy - 260) {
+          b.state = 'gone';
+          b.t = 12 + Math.random() * 10;
+          b.spr.setVisible(false);
+        }
+      } else if (b.t <= 0 && Math.hypot(px - b.hx, py - b.hy) > 200) {
+        b.state = 'idle';
+        b.spr.setPosition(b.hx, b.hy).setVisible(true).setDepth(b.hy).setTexture('pigeon0');
+      }
+    }
+    // only what is near the camera is drawn
+    this.cullT += dt;
+    if (this.cullT > 0.2) {
+      this.cullT = 0;
+      const v = this.cameras.main.worldView, m = 160;
+      for (const o of this.layer) {
+        const im = o as Phaser.GameObjects.Image;
+        if (!im.getBounds || im.depth === -OVER) continue;
+        const b = im.getBounds();
+        const vis = b.right > v.x - m && b.x < v.right + m && b.bottom > v.y - m && b.y < v.bottom + m;
+        if (vis !== im.visible && !this.birds.some((x) => x.spr === im && x.state === 'gone')) im.setVisible(vis);
+      }
+    }
+    this.animT += dt;
+    if (this.animT > 0.16) {
+      this.animT = 0;
+      for (const a of this.anims2) {
+        a.i = (a.i + 1) % a.frames.length;
+        a.spr.setFrame(a.frames[a.i]);
+      }
+    }
+  }
+
   // ------------------------------------------------------------ loop
 
   update(_t: number, dms: number) {
     const dt = Math.min(0.05, dms / 1000);
     this.t += dt;
-    if (!this.player) return;
+    if (!this.player || !this.cur) return;
+    const here = this.cur.data.key;
     let vx = 0, vy = 0;
     if (!this.locked) {
       vx = this.hud.joy.x;
@@ -312,6 +597,7 @@ export class World extends Phaser.Scene {
       const x0 = this.player.x, y0 = this.player.y;
       const sx = nx * SPEED * dt, sy = ny * SPEED * dt;
       if (!this.blocked(x0 + sx, y0)) this.player.x += sx;
+      else if (Math.abs(sy) < 0.3 && !this.blocked(x0 + sx, y0 - 3)) this.player.y -= 1;
       if (!this.blocked(this.player.x, y0 + sy)) this.player.y += sy;
       this.dir = this.dirOf(nx, ny);
       this.anim(this.player, 'clem', true, this.dir);
@@ -339,7 +625,7 @@ export class World extends Phaser.Scene {
     }
 
     for (const n of this.npcs.values()) {
-      if (!n.path || n.busy || this.locked) continue;
+      if (!n.spr || !n.path || n.busy || this.locked) continue;
       if (n.pause > 0) {
         n.pause -= dt;
         this.anim(n.spr, n.key, false, n.dir);
@@ -353,8 +639,15 @@ export class World extends Phaser.Scene {
         continue;
       }
       const st = Math.min(d, 40 * dt);
-      n.spr.x += (dx / d) * st;
-      n.spr.y += (dy / d) * st;
+      const nx = n.spr.x + (dx / d) * st, ny = n.spr.y + (dy / d) * st;
+      if (Math.hypot(nx - this.player.x, ny - this.player.y) < 14) {
+        this.anim(n.spr, n.key, false, n.dir);
+        continue;
+      }
+      n.spr.x = nx;
+      n.spr.y = ny;
+      n.x = nx;
+      n.y = ny;
       n.dir = this.dirOf(dx, dy);
       this.anim(n.spr, n.key, true, n.dir);
       n.spr.setDepth(n.spr.y);
@@ -365,20 +658,26 @@ export class World extends Phaser.Scene {
       }
     }
 
+    this.updateLife(dt);
+
     // 60 frames per second only while something moves; 30 otherwise, to keep the phone cool
     const busy = (mag > 0.15 || this.tweens.getTweens().length > 0) && !save.flag('eco');
     (this.game.loop as unknown as { _limitRate: number })._limitRate = busy ? 1000 / 60 : 1000 / 30;
 
     for (const r of [...this.reachers])
-      if (Math.hypot(r.x - this.player.x, r.y - this.player.y) < r.r) {
+      if (r.map === here && Math.hypot(r.x - this.player.x, r.y - this.player.y) < r.r) {
         this.reachers.splice(this.reachers.indexOf(r), 1);
         r.done();
       }
+
+    if (!this.locked && !this.transit) this.checkWarps();
+    this.checkZones();
 
     let best: Use | null = null;
     if (!this.locked) {
       let bd = 1e9;
       for (const u of this.uses.values()) {
+        if (u.map !== here) continue;
         const d = Math.hypot(u.x - this.player.x, u.y - this.player.y);
         if (d < u.r && d < bd) {
           best = u;
@@ -393,6 +692,40 @@ export class World extends Phaser.Scene {
     this.drawMarker();
   }
 
+  private checkWarps() {
+    const x = this.player.x, y = this.player.y;
+    for (const wp of this.cur.data.warps) {
+      const [rx, ry, rw, rh] = wp.rect;
+      if (x < rx || x > rx + rw || y < ry || y > ry + rh) continue;
+      const handler = this.doors.get(wp.id) || this.doors.get(`${this.cur.data.key}:${wp.id}`);
+      if (handler) {
+        // step back out of the doorway, then let the script decide
+        const back = wp.dir === 'up' ? 1 : -1;
+        this.player.y = wp.dir === 'up' || wp.dir === 'down' ? (back > 0 ? ry + rh + 8 : ry - 8) : this.player.y;
+        this.lock();
+        Promise.resolve(handler()).then((go) => {
+          this.unlock();
+          if (go) this.goto(wp.to, `${wp.to}:${wp.spawn}`, wp.dir);
+        });
+        return;
+      }
+      this.goto(wp.to, `${wp.to}:${wp.spawn}`, wp.dir);
+      return;
+    }
+  }
+
+  private checkZones() {
+    let name = '';
+    for (const z of this.cur.data.zones) {
+      const [rx, ry, rw, rh] = z.rect;
+      if (this.player.x >= rx && this.player.x <= rx + rw && this.player.y >= ry && this.player.y <= ry + rh) name = z.name;
+    }
+    if (name !== this.zoneName) {
+      this.zoneName = name;
+      if (name && !this.locked) this.hud.place(name);
+    }
+  }
+
   private async runUse(u: Use) {
     if (this.locked) return;
     this.lock();
@@ -405,17 +738,55 @@ export class World extends Phaser.Scene {
     }
   }
 
+  /** Where the marker should point in this map to lead toward the target (through doors if needed). */
+  private markerPoint(): { x: number; y: number } | null {
+    const t = this.target;
+    if (!t) return null;
+    const here = this.cur.data.key;
+    if (t.map === here) return { x: t.x, y: t.y };
+    // breadth-first search over the doors
+    const prev = new Map<string, { from: string; warp: Warp }>();
+    const queue = [here];
+    const seen = new Set([here]);
+    while (queue.length) {
+      const m = queue.shift()!;
+      if (m === t.map) break;
+      for (const wp of this.maps.get(m)?.data.warps || [])
+        if (!seen.has(wp.to) && this.maps.has(wp.to)) {
+          seen.add(wp.to);
+          prev.set(wp.to, { from: m, warp: wp });
+          queue.push(wp.to);
+        }
+    }
+    let m = t.map;
+    let step: Warp | null = null;
+    while (prev.has(m)) {
+      const p = prev.get(m)!;
+      if (p.from === here) {
+        step = p.warp;
+        break;
+      }
+      m = p.from;
+    }
+    if (!step) return null;
+    return { x: step.rect[0] + step.rect[2] / 2, y: step.rect[1] + step.rect[3] + 10 };
+  }
+
   private drawMarker() {
     const g = this.marker;
     g.clear();
-    if (!this.target || this.locked) return;
+    const tp = this.markerPoint();
+    if (!tp || this.locked) return;
     const v = this.cameras.main.worldView;
-    const tx = this.target.x, ty = this.target.y - 58;
+    const tx = Math.round(tp.x), ty = Math.round(tp.y - 58);
     const inside = tx > v.x + 12 && tx < v.right - 12 && ty > v.y + 60 && ty < v.bottom - 12;
     if (inside) {
-      const b = Math.sin(this.t * 5) * 3;
-      g.fillStyle(0x2a1a33, 1).fillTriangle(tx - 9, ty - 9 + b, tx + 9, ty - 9 + b, tx, ty + 3 + b);
-      g.fillStyle(0xffd34d, 1).fillTriangle(tx - 6.5, ty - 7.5 + b, tx + 6.5, ty - 7.5 + b, tx, ty + 0.5 + b);
+      const b = Math.round(Math.sin(this.t * 5) * 3);
+      // a chunky pixel arrow
+      g.fillStyle(0x2a1a33, 1);
+      g.fillRect(tx - 9, ty - 10 + b, 18, 4).fillRect(tx - 7, ty - 6 + b, 14, 3).fillRect(tx - 5, ty - 3 + b, 10, 3).fillRect(tx - 3, ty + b, 6, 3).fillRect(tx - 1, ty + 3 + b, 2, 2);
+      g.fillStyle(0xffd34d, 1);
+      g.fillRect(tx - 7, ty - 9 + b, 14, 2).fillRect(tx - 5, ty - 6 + b, 10, 3).fillRect(tx - 3, ty - 3 + b, 6, 3).fillRect(tx - 1, ty + b, 2, 2);
       return;
     }
     const cx = v.centerX, cy = v.centerY;
@@ -423,11 +794,12 @@ export class World extends Phaser.Scene {
     const m = 26;
     const hw = v.width / 2 - m, hh = v.height / 2 - m;
     const k = Math.min(hw / Math.abs(Math.cos(a) || 1e-6), hh / Math.abs(Math.sin(a) || 1e-6));
-    const ax = cx + Math.cos(a) * k, ay = cy + Math.sin(a) * k;
+    const ax = Math.round(cx + Math.cos(a) * k), ay = Math.round(cy + Math.sin(a) * k);
     const p = (r: number, s: number) => [ax + Math.cos(a + s) * r, ay + Math.sin(a + s) * r] as const;
     const pulse = 1 + Math.sin(this.t * 6) * 0.08;
-    const [x1, y1] = p(14 * pulse, 0), [x2, y2] = p(11 * pulse, 2.4), [x3, y3] = p(11 * pulse, -2.4);
-    g.fillStyle(0x2a1a33, 0.9).fillCircle(ax, ay, 15);
+    const [x1, y1] = p(13 * pulse, 0), [x2, y2] = p(10 * pulse, 2.4), [x3, y3] = p(10 * pulse, -2.4);
+    g.fillStyle(0x2a1a33, 0.92).fillRect(ax - 14, ay - 14, 28, 28);
+    g.lineStyle(2, 0xffd34d, 1).strokeRect(ax - 13, ay - 13, 26, 26);
     g.fillStyle(0xffd34d, 1).fillTriangle(x1, y1, x2, y2, x3, y3);
   }
 }

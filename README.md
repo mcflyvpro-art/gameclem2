@@ -15,17 +15,28 @@ npm run build:artifact   # une seule page HTML, pour l'aperçu privé sur claude
 
 ## Graphismes
 
-Le monde est en pixel art (packs libres LPC, voir `CREDITS.md`). Les sources sont dans `art-src/`, et trois scripts fabriquent les images du jeu :
+Le monde est en pixel art (packs libres LPC, voir `CREDITS.md`). Les sources sont dans `art-src/`, et ces scripts fabriquent les images du jeu :
 
 ```bash
 python3 scripts/chars.py <chemin du générateur LPC>   # personnages -> public/sprites
-python3 scripts/map_salon.py                          # carte de Salon -> public/maps/salon
+python3 scripts/build_maps.py                         # toutes les cartes -> public/maps (+ atlas des objets)
 python3 scripts/items.py                              # objets de Weldom -> public/sprites/items.png
 ```
 
+Comment une carte est faite (`scripts/mapkit.py`) :
+
+- le sol est une image peinte (pavés, calades, bitume, herbe, façades des maisons) ;
+- les objets qui ont de la hauteur (arbres, réverbères, tables, parasols, voitures…) sont des sprites à part,
+  triés selon leur pied : on passe devant ou derrière eux, jamais dessus ;
+- les collisions sont une grille de cases de 8 px (maisons, eau, et le pied de chaque objet) ;
+- les portes (`warps`) mènent d'une carte à l'autre : la ville et ses intérieurs.
+
+Les façades provençales sont dessinées par `scripts/facade.py` (enduit, tuiles canal, génoise, volets, auvents),
+la ville par `scripts/salon.py`, les intérieurs par `scripts/interiors.py`.
+
 ## Organisation
 
-- `src/game/` : le monde en pixel art (Phaser) et les chapitres (`chapter1.ts`…).
+- `src/game/` : le monde en pixel art (Phaser), la ligne 86 (`bus86.ts`), les petites découvertes de Salon (`town.ts`) et les chapitres (`chapter1.ts`…).
 - `src/engine/` : dialogues, sons, sauvegarde, écrans.
 - `src/scenes/` : écran titre, question secrète, prologue, carnet.
 - `src/minigames/` : les mini-jeux (premier message, faux bisou, Weldom, coucher de soleil).

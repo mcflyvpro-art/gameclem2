@@ -10,6 +10,8 @@ export class Hud {
   private base = h('div', 'joy-base', '<div class="joy-knob"></div>');
   private action = h('button', 'act-b');
   private obj = h('div', 'obj');
+  private placeTag = h('div', 'place-tag');
+  private placeTimer = 0;
   private onAction: (() => void) | null = null;
   private phone = h('button', 'hud-b hud-phone', '<svg viewBox="0 0 24 24"><rect x="6.5" y="2.5" width="11" height="19" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M10.5 18.5h3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>');
   private onPhone: (() => void) | null = null;
@@ -20,7 +22,8 @@ export class Hud {
     this.action.hidden = true;
     this.phone.hidden = true;
     this.obj.hidden = true;
-    this.el.append(this.zone, this.base, this.obj, this.phone, this.book, this.action);
+    this.placeTag.hidden = true;
+    this.el.append(this.zone, this.base, this.obj, this.placeTag, this.phone, this.book, this.action);
     let id: number | null = null;
     let ox = 0, oy = 0;
     const R = 46;
@@ -81,6 +84,18 @@ export class Hud {
     this.obj.classList.remove('pop');
     void this.obj.offsetWidth;
     this.obj.classList.add('pop');
+  }
+
+  /** Shows the name of the place Clem just walked into. */
+  place(name: string) {
+    if (!name) return;
+    this.placeTag.textContent = name;
+    this.placeTag.hidden = false;
+    this.placeTag.classList.remove('show');
+    void this.placeTag.offsetWidth;
+    this.placeTag.classList.add('show');
+    clearTimeout(this.placeTimer);
+    this.placeTimer = window.setTimeout(() => (this.placeTag.hidden = true), 2800);
   }
 
   setPhone(fn: (() => void) | null) {
