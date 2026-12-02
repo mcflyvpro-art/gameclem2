@@ -83,6 +83,8 @@ export class World extends Phaser.Scene {
   maps = new Map<string, MapState>();
   cur!: MapState;
   player!: Phaser.GameObjects.Sprite;
+  /** Sheet of the character the player controls ('clem', 'sam', 'clem_ete'...). */
+  playerKey = 'clem';
   dir: Dir = 'up';
   follower: Phaser.GameObjects.Sprite | null = null;
   private followerKey = '';
@@ -291,7 +293,7 @@ export class World extends Phaser.Scene {
     if (p.map !== this.cur.data.key) this.buildMap(p.map);
     this.player.setPosition(p.x, p.y);
     this.dir = dir;
-    this.anim(this.player, 'clem', false, dir);
+    this.anim(this.player, this.playerKey, false, dir);
     this.trail = [];
     if (this.follower) {
       const side = { up: [22, 6], down: [-22, -6], left: [20, 4], right: [-20, 4] }[dir];
@@ -335,6 +337,29 @@ export class World extends Phaser.Scene {
     this.uses.delete(id);
   }
 
+  /** Changes who the player controls (Clem, Sam, summer outfits...). */
+  setPlayer(key: string) {
+    this.playerKey = key;
+    this.player.setTexture(key);
+    this.anim(this.player, key, false, this.dir);
+  }
+
+  /** Lets the follower go (he stays where he is, or disappears). */
+  dropFollower(remove = true) {
+    if (!this.follower) return;
+    if (remove) this.follower.destroy();
+    this.follower = null;
+    this.trail = [];
+  }
+
+  /** Turns an NPC (for the stealth scenes: parents who look up from their book). */
+  turn(id: string, dir: Dir) {
+    const n = this.npcs.get(id);
+    if (!n) return;
+    n.dir = dir;
+    if (n.spr) this.anim(n.spr, n.key, false, dir);
+  }
+
   /** An NPC becomes the follower (Sam, once found): he goes through doors with Clem. */
   makeFollower(id: string) {
     const n = this.npcs.get(id);
@@ -355,7 +380,7 @@ export class World extends Phaser.Scene {
   }
 
   faceEachOther(other: Phaser.GameObjects.Sprite, otherKey: string) {
-    this.dir = this.face(this.player, 'clem', other);
+    this.dir = this.face(this.player, this.playerKey, other);
     this.face(other, otherKey, this.player);
   }
 
@@ -367,6 +392,8 @@ export class World extends Phaser.Scene {
     const dir = this.dirOf(x - spr.x, y - spr.y);
     this.anim(spr, key, true, dir);
     if (spr === this.player) this.dir = dir;
+    const npc = [...this.npcs.values()].find((n) => n.spr === spr);
+    if (npc) npc.busy = true;
     return new Promise<void>((done) =>
       this.tweens.add({
         targets: spr,
@@ -376,6 +403,12 @@ export class World extends Phaser.Scene {
         onUpdate: () => spr.setDepth(spr.y),
         onComplete: () => {
           this.anim(spr, key, false, dir);
+          if (npc) {
+            npc.busy = false;
+            npc.x = spr.x;
+            npc.y = spr.y;
+            npc.dir = dir;
+          }
           done();
         },
       }),
@@ -514,16 +547,16 @@ export class World extends Phaser.Scene {
 
   private showPickup(q: { x: number; y: number; tex: string; spr: Phaser.GameObjects.Image | null }) {
     q.spr = this.add.image(q.x, q.y - 6, 'pk-' + q.tex).setOrigin(0.5, 1).setDepth(q.y);
-    this.tweens.add({ targets: q.spr, y: q.y - 11, duration: 700, yoyo: true, repeat: -1, ease: 'Sine.InOut' });
     this.layer.push(q.spr);
   }
 
   private checkPickups() {
     for (const q of [...this.pickups]) {
       if (q.map !== this.cur.data.key || !q.spr) continue;
+      // a gentle bob, without a never-ending tween (those would keep the game at 60 fps)
+      q.spr.y = q.y - 6 - Math.round((Math.sin(this.t * 4) + 1) * 2.5);
       if (Math.hypot(q.x - this.player.x, q.y - this.player.y) < 20) {
         this.pickups.splice(this.pickups.indexOf(q), 1);
-        this.tweens.killTweensOf(q.spr);
         this.tweens.add({ targets: q.spr, y: q.spr.y - 26, alpha: 0, duration: 400, onComplete: () => q.spr?.destroy() });
         q.fn();
       }
@@ -707,12 +740,12 @@ export class World extends Phaser.Scene {
       else if (Math.abs(sy) < 0.3 && !this.blocked(x0 + sx, y0 - 3)) this.player.y -= 1;
       if (!this.blocked(this.player.x, y0 + sy)) this.player.y += sy;
       this.dir = this.dirOf(nx, ny);
-      this.anim(this.player, 'clem', true, this.dir);
+      this.anim(this.player, this.playerKey, true, this.dir);
       if (Math.hypot(this.player.x - x0, this.player.y - y0) > 0.2) {
         this.trail.push({ x: this.player.x, y: this.player.y });
         if (this.trail.length > 120) this.trail.shift();
       }
-    } else if (!this.tweens.isTweening(this.player)) this.anim(this.player, 'clem', false, this.dir);
+    } else if (!this.tweens.isTweening(this.player)) this.anim(this.player, this.playerKey, false, this.dir);
     this.player.setDepth(this.player.y);
 
     if (this.follower && !this.tweens.isTweening(this.follower)) {
@@ -821,11 +854,11 @@ export class World extends Phaser.Scene {
       const zoom = this.cameras.main.zoom || 1;
       this.rain = this.add.particles(0, 0, 'drop', {
         x: { min: -40, max: W / zoom + 40 }, y: -10, lifespan: 900, speedY: { min: 420, max: 520 }, speedX: -60,
-        quantity: 3, frequency: 22, alpha: { start: 0.75, end: 0.5 },
+        quantity: save.flag('eco') ? 1 : 2, frequency: 30, alpha: { start: 0.75, end: 0.5 },
       }).setScrollFactor(0).setDepth(OVER * 2 - 3);
       this.splash = this.add.particles(0, 0, 'splash', {
         x: { min: 0, max: W / zoom }, y: { min: 0, max: H / zoom }, lifespan: 260, scale: { start: 0.5, end: 1.3 },
-        alpha: { start: 0.7, end: 0 }, quantity: 2, frequency: 40,
+        alpha: { start: 0.7, end: 0 }, quantity: 1, frequency: save.flag('eco') ? 120 : 60,
       }).setScrollFactor(0).setDepth(OVER * 2 - 4);
     }
   }

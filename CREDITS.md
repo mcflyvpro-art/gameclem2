@@ -1,8 +1,9 @@
 # Crédits
 
 Le jeu utilise des graphismes libres, retouchés, recolorés et assemblés pour Salon-de-Provence. Merci à leurs auteurs.
-Les façades provençales, les toits en tuiles canal, les sols, les parasols, le bus de la ligne 86 et les petits objets
-dessinés par programme (`scripts/facade.py`, `scripts/ground.py`, `scripts/props.py`, `scripts/interiors.py`) sont faits pour ce jeu.
+Les façades provençales, les toits en tuiles canal, les sols, les parasols, le bus de la ligne 86, le TER, le palais des Papes,
+les piscines, la lavande et les petits objets dessinés par programme (`scripts/facade.py`, `scripts/ground.py`, `scripts/props.py`,
+`scripts/interiors.py`, `scripts/ruelles.py`, `scripts/places.py`) sont faits pour ce jeu, comme les mini-jeux (`src/minigames`).
 
 ## Pixel art (Liberated Pixel Cup et dérivés)
 
@@ -20,6 +21,7 @@ dans `art-src/credits/` et sur la page de chaque pack.
 - Signalisation, poubelles, cônes : [LPC Modern Streets](https://opengameart.org/content/lpc-modern-streets) (CC0).
 - Voitures : [LPC Modern Car Additions](https://opengameart.org/content/lpc-modern-car-additions).
 - Intérieurs : [[LPC] Wooden Furniture](https://opengameart.org/content/lpc-wooden-furniture), [[LPC] City inside](https://opengameart.org/content/lpc-city-inside), [[LPC] House interior and decorations](https://opengameart.org/content/lpc-house-interior-and-decorations), [[LPC] Tavern](https://opengameart.org/content/lpc-tavern), [[LPC] Floors](https://opengameart.org/content/lpc-floors), [[LPC] Walls](https://opengameart.org/content/lpc-walls), [[LPC Revised] The Office](https://opengameart.org/content/lpc-revised-the-office).
+- Animaux (Bianca, Quino, Tahaa, la jument Bianca) : [[LPC] Cats and Dogs](https://opengameart.org/content/lpc-cats-and-dogs), [LPC Horses Rework](https://opengameart.org/content/lpc-horses-rework), recolorés (voir `art-src/animals/SOURCES.md`).
 - Nourriture : [[LPC] Food](https://opengameart.org/content/lpc-food), [[LPC] Meals](https://opengameart.org/content/lpc-meals), [LPC cakes](https://opengameart.org/content/lpc-cakes) (CC0).
 
 ## Police

@@ -100,7 +100,7 @@ def tiles_wall(w, h, base=(236, 236, 230)):
     return im
 
 
-def room(key, name, w, h, floor, wall_img_fn, rng, door_x=None, door_w=2, wall_h=3, trim_color=(70, 52, 44)):
+def room(key, name, w, h, floor, wall_img_fn, rng, door_x=None, door_w=2, wall_h=3, trim_color=(70, 52, 44), out='salon', out_spot=None):
     """Paints the shell of a room. Returns the map; the floor starts at tile row wall_h."""
     m = Map(key, w, h, name, seed=hash(key) % 1000)
     m.ground.paste((14, 10, 16, 255), (0, 0, w * T, h * T))
@@ -137,7 +137,7 @@ def room(key, name, w, h, floor, wall_img_fn, rng, door_x=None, door_w=2, wall_h
     md.rectangle([1, 1, mat.width - 2, 16], outline=(200, 120, 90, 255))
     m.paste(mat, dx * T + 6, H - 30)
     m.block(dx * T, H - 10, (dx + door_w) * T, H, 0)
-    m.warp('exit', dx * T, H - 6, door_w * T, 6, to='salon', spawn='out_' + key, dir='down')
+    m.warp('exit', dx * T, H - 6, door_w * T, 6, to=out, spawn=out_spot or ('out_' + key), dir='down')
     m.spot('entry', dx + door_w / 2, h - 1.3)
     m.meta['interior'] = True
     return m

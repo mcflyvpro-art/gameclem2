@@ -6,22 +6,31 @@ import { sound } from '../engine/audio';
 import { save } from '../engine/save';
 import { stage } from '../engine/stage';
 import { esc, h } from '../engine/util';
+import { toast } from '../engine/ui';
 import type { World } from './world';
 
 export interface Stop { id: string; name: string; spot?: string; note: string }
 export const STOPS: Stop[] = [
   { id: 'salon-cours', name: 'Salon · Cours Carnot', spot: 'salon:bus', note: 'Le centre, les terrasses, le Monoprix' },
   { id: 'salon-hopital', name: 'Salon · Hôpital', spot: 'salon:hopital', note: 'Le parc, le canal' },
-  { id: 'pelissanne', name: 'Pélissanne', note: 'Bientôt' },
-  { id: 'mallemort', name: 'Mallemort', note: 'Bientôt' },
-  { id: 'merindol', name: 'Mérindol', note: 'Bientôt' },
-  { id: 'avignon', name: 'Avignon', note: 'Bientôt' },
+  { id: 'pelissanne', name: 'Pélissanne', spot: 'pelissanne:arret', note: 'Chez Clem, Tahaa, la piscine' },
+  { id: 'mallemort', name: 'Mallemort', spot: 'mallemort:arret', note: 'Chez la mère de Sam, Quino et Bianca' },
+  { id: 'merindol', name: 'Mérindol', spot: 'merindol:entry', note: 'Chez le père de Sam, la cabane' },
+  { id: 'avignon', name: 'Avignon', spot: 'avignon:quai', note: 'L\'internat, la gare, les remparts' },
   { id: 'marseille', name: 'Marseille', note: 'Bientôt' },
   { id: 'lyon', name: 'Lyon', note: 'Bientôt' },
   { id: 'samoens', name: 'Samoëns', note: 'Bientôt' },
 ];
 
 export const stopOpen = (s: Stop) => !!s.spot && (s.id.startsWith('salon') || !!save.flag('bus:' + s.id));
+
+/** Opens a stop of the line for good (with a toast). */
+export function openStop(id: string) {
+  if (save.flag('bus:' + id)) return;
+  save.set('bus:' + id);
+  const s = STOPS.find((x) => x.id === id);
+  if (s) toast('Nouvel arrêt du 86', 'star', s.name);
+}
 
 /** The coach drives in along the Cours, stops, opens its door, and Clem steps out. */
 export async function busArrives(w: World) {
@@ -69,7 +78,8 @@ export function openLine86(w: World, here: string) {
       li.addEventListener('click', async () => {
         const s = STOPS.find((x) => x.id === (li as HTMLElement).dataset.id)!;
         if (s.id === here) return;
-        if (!stopOpen(s)) {
+        const map = s.spot!.split(':')[0];
+        if (!stopOpen(s) || !w.maps.has(map)) {
           sound.sfx('error');
           li.classList.remove('nope');
           void (li as HTMLElement).offsetWidth;
@@ -79,7 +89,7 @@ export function openLine86(w: World, here: string) {
         sound.sfx('tap');
         wrap.remove();
         await ride(STOPS.find((x) => x.id === here)!.name, s.name);
-        await w.goto('salon', s.spot!, 'down');
+        await w.goto(map, s.spot!, 'down');
         w.unlock();
         done();
       }),
@@ -89,7 +99,7 @@ export function openLine86(w: World, here: string) {
 }
 
 /** A short ride: the coach crossing the screen between two stops. */
-function ride(from: string, to: string) {
+export function ride(from: string, to: string) {
   return new Promise<void>((done) => {
     const el = h('div', 'l86-ride');
     el.innerHTML = `<div class="l86-sky"></div><div class="l86-hills"></div><div class="l86-road"></div><img class="l86-bus" src="sprites/bus86.png" alt=""><p><small>${esc(from)}</small><b>${esc(to)}</b></p>`;

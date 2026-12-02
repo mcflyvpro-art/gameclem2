@@ -6,7 +6,7 @@
 import { sound } from '../engine/audio';
 import { save } from '../engine/save';
 import { choose, pixelSpeaker, toast } from '../engine/ui';
-import { openLine86 } from './bus86';
+import { openLine86, STOPS } from './bus86';
 import { achieve } from './common';
 import type { World } from './world';
 
@@ -17,6 +17,14 @@ pixelSpeaker('barista', 'Le barista', 'sprites/p_tee.png');
 
 export { achieve };
 
+/** Outside Salon: only the bus stops. */
+function busOnly(w: World) {
+  for (const st of STOPS) {
+    if (!st.spot || !w.maps.has(st.spot.split(':')[0])) continue;
+    w.use({ id: 'bus-' + st.id, at: st.spot, r: 40, label: 'Ligne 86', fn: () => openLine86(w, st.id) });
+  }
+}
+
 const PROPHECIES = [
   'Deux âmes se croiseront devant un Monoprix. L\'une sera en retard.',
   'Il viendra du nord une neige où elle tombera beaucoup. Lui aussi.',
@@ -26,9 +34,15 @@ const PROPHECIES = [
 ];
 
 export function townEvents(w: World) {
+  if (!w.maps.has('salon')) {
+    busOnly(w);
+    return;
+  }
   // ---- the line 86, at both stops
-  w.use({ id: 'bus-cours', at: 'salon:bus', r: 40, label: 'Ligne 86', fn: () => openLine86(w, 'salon-cours') });
-  w.use({ id: 'bus-hopital', at: 'salon:hopital', r: 40, label: 'Ligne 86', fn: () => openLine86(w, 'salon-hopital') });
+  for (const st of STOPS) {
+    if (!st.spot || !w.maps.has(st.spot.split(':')[0])) continue;
+    w.use({ id: 'bus-' + st.id.replace('salon-cours', 'cours').replace('salon-hopital', 'hopital'), at: st.spot, r: 40, label: 'Ligne 86', fn: () => openLine86(w, st.id) });
+  }
 
   // ---- the view from the esplanade: the camera glides over the town
   w.use({
